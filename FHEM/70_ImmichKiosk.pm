@@ -2,7 +2,7 @@
 ##############################################################################
 # 70_ImmichKiosk.pm
 # Controls immich-kiosk (https://github.com/damongolding/immich-kiosk) from FHEM
-# Note: this module was and is developed with AI assistance ("vibe coded", Claude by Anthropic).
+# Note: this module was and is developed with LLM assistance.
 #
 # Copyright (C) 2026 binford6000
 #
