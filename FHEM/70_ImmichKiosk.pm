@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.3";
+my $IK_VERSION = "0.6.4";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, not hidden)
@@ -73,8 +73,8 @@ sub ImmichKiosk_Define {
   $hash->{VERSION}    = $IK_VERSION;
   $hash->{NOTIFYDEV}  = "global";
   readingsSingleUpdate($hash, "state", "defined", 0) if (!defined(ReadingsVal($a[0], "state", undef)));
-  # new device (not loaded from fhem.cfg): put it into its own room
-  if ($init_done) {
+  # only a new device (not loaded from fhem.cfg, not modify/DEF change): set default attributes
+  if ($init_done && !defined($hash->{OLDDEF})) {
     CommandAttr(undef, "$a[0] room ImmichKiosk") if (!AttrVal($a[0], "room", undef));
     CommandAttr(undef, "$a[0] webCmd $IK_WEBCMD") if (!AttrVal($a[0], "webCmd", undef));
     CommandAttr(undef, "$a[0] cmdIcon $IK_CMDICON") if (!AttrVal($a[0], "cmdIcon", undef));
