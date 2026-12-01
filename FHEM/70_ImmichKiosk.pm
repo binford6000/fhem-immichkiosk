@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.2";
+my $IK_VERSION = "0.6.3";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, not hidden)
@@ -54,7 +54,7 @@ sub ImmichKiosk_Initialize {
   $hash->{AttrList} = "disable:0,1 imageDuration imageBuffer layout:single,portrait,landscape,splitview,splitview-landscape splitviewSource:same,random "
                     . "rotationExclude:textField-long rotationMax rotationRetry progressInterval "
                     . "albumOrder:textField-long albumExclude:textField-long virtualAlbums:textField-long albumLabels:textField-long excludePeople:textField-long "
-                    . "albumRefreshInterval urlParams fullyUrl " . $readingFnAttributes;
+                    . "albumRefreshInterval urlParams fullyUrl logEntryPrefix " . $readingFnAttributes;
   # reload: VERSION of existing devices is otherwise only set in define
   $_->{VERSION} = $IK_VERSION for (grep { ($_->{TYPE} // "") eq "ImmichKiosk" } values %defs);
   return;
@@ -121,7 +121,7 @@ sub ImmichKiosk_Startup {
   my ($hash) = @_;
   my $name = $hash->{NAME};
   return if (IsDisabled($name));
-  Log3($name, 4, "$name: startup, rotation " . ReadingsVal($name, "rotation", "off"));
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "startup, rotation " . ReadingsVal($name, "rotation", "off"));
   # leave state "disabled" after the attribute was removed
   readingsSingleUpdate($hash, "state", ReadingsVal($name, "album", "defined"), 1)
     if (ReadingsVal($name, "state", "") eq "disabled");
@@ -136,7 +136,7 @@ sub ImmichKiosk_Startup {
     my $ts = ReadingsNum($name, ".rotationUntilTs", 0);
     if ($ts > time() + 5) {
       ImmichKiosk_RotateAt($hash, $ts);
-      Log3($name, 3, "$name: rotation resumed until " . FmtDateTime($ts));
+      Log3($name, 3, ImmichKiosk_LogPrefix($name) . "rotation resumed until " . FmtDateTime($ts));
     }
     else {
       # expired: next album (includes reread and retry timer)
@@ -157,7 +157,7 @@ sub ImmichKiosk_StartTimers {
   InternalTimer(gettimeofday() + $ri, "ImmichKiosk_RefreshTimer", $hash) if ($ri > 0);
   my $pi = AttrVal($name, "progressInterval", 300);
   InternalTimer(gettimeofday() + $pi, "ImmichKiosk_ProgressTimer", $hash) if ($pi > 0);
-  Log3($name, 4, "$name: timers: album refresh " . ($ri > 0 ? "every ${ri}s" : "off") . ", progress " . ($pi > 0 ? "every ${pi}s" : "off"));
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "timers: album refresh " . ($ri > 0 ? "every ${ri}s" : "off") . ", progress " . ($pi > 0 ? "every ${pi}s" : "off"));
   return;
 }
 sub ImmichKiosk_RefreshTimer {
@@ -174,7 +174,7 @@ sub ImmichKiosk_Set {
   my ($hash, $name, $cmd, @args) = @_;
   return "\"set $name\" needs at least one argument" if (!defined($cmd));
   # secrets are never logged
-  Log3($name, 4, "$name: set $cmd " . ($cmd =~ /^(apiKey|kioskPassword|fullyPassword)$/ ? (@args ? "***" : "(delete)") : join(" ", @args)))
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "set $cmd " . ($cmd =~ /^(apiKey|kioskPassword|fullyPassword)$/ ? (@args ? "***" : "(delete)") : join(" ", @args)))
     if ($cmd ne "?");
   ImmichKiosk_LoadAlbums($hash);
   my @usage = ("album:" . join(",", @{$hash->{helper}{order} // []}), "nextAlbum:noArg", "prevAlbum:noArg",
@@ -232,7 +232,7 @@ sub ImmichKiosk_Set {
 sub ImmichKiosk_Get {
   my ($hash, $name, $cmd, @args) = @_;
   return "\"get $name\" needs at least one argument" if (!defined($cmd));
-  Log3($name, 4, "$name: get $cmd") if ($cmd ne "?");
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "get $cmd") if ($cmd ne "?");
   if ($cmd eq "albums") {
     ImmichKiosk_LoadAlbums($hash);
     my $a = $hash->{helper}{albums} // {};
@@ -255,7 +255,7 @@ sub ImmichKiosk_Get {
 sub ImmichKiosk_Attr {
   my ($cmd, $name, $attr, $val) = @_;
   my $hash = $defs{$name};
-  Log3($name, 4, "$name: attr $cmd $attr" . ($cmd eq "set" ? " $val" : ""));
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "attr $cmd $attr" . ($cmd eq "set" ? " $val" : ""));
   if ($cmd eq "set") {
     my %int = (imageDuration => 1, imageBuffer => 0, rotationMax => 0, rotationRetry => 30,
                progressInterval => 0, albumRefreshInterval => 0);
@@ -396,7 +396,7 @@ sub ImmichKiosk_PeopleCallback {
       ImmichKiosk_Error($hash, "Immich", $msg);
     }
     else {
-      Log3($name, 4, "$name: $msg");
+      Log3($name, 4, ImmichKiosk_LogPrefix($name) . "$msg");
     }
     return ImmichKiosk_RereadDone($hash, $param->{next});
   }
@@ -477,8 +477,8 @@ sub ImmichKiosk_BuildAlbums {
           push(@pmiss, $pn);
         }
       }
-      Log3($name, 3, "$name: virtual album $vname - people not found: @pmiss") if (@pmiss && $IK_PEOPLE{$name});
-      Log3($name, 4, "$name: virtual album $vname: " . scalar(@pids) . " person(s), " . ($all ? "all together" : "any of them"));
+      Log3($name, 3, ImmichKiosk_LogPrefix($name) . "virtual album $vname - people not found: @pmiss") if (@pmiss && $IK_PEOPLE{$name});
+      Log3($name, 4, ImmichKiosk_LogPrefix($name) . "virtual album $vname: " . scalar(@pids) . " person(s), " . ($all ? "all together" : "any of them"));
       # people missing: incomplete selection would show the wrong images
       $albums{$vname} = { ids => [ map { "person:$_" } @pids ], peopleAll => $all, count => undef, label => $vname, virtual => 1 }
         if (@pids && !@pmiss);
@@ -510,11 +510,11 @@ sub ImmichKiosk_BuildAlbums {
         $count += $albums{$h}{count};
       }
     }
-    Log3($name, 3, "$name: virtual album $vname - not found: @miss") if (@miss);
-    Log3($name, 4, "$name: virtual album $vname: " . scalar(@ids) . " album(s), $count images");
+    Log3($name, 3, ImmichKiosk_LogPrefix($name) . "virtual album $vname - not found: @miss") if (@miss);
+    Log3($name, 4, ImmichKiosk_LogPrefix($name) . "virtual album $vname: " . scalar(@ids) . " album(s), $count images");
     $albums{$vname} = { ids => \@ids, count => $count, label => $vname, virtual => 1 } if (@ids);
   }
-  Log3($name, 4, "$name: albums: " . scalar(@{$IK_RAW{$name} // []}) . " from Immich, " . scalar(keys %albums) . " selectable"
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "albums: " . scalar(@{$IK_RAW{$name} // []}) . " from Immich, " . scalar(keys %albums) . " selectable"
                . (@empty ? ", empty: " . join(",", @empty) : "") . (@excluded ? ", excluded/unnamed: " . join(",", @excluded) : ""));
   # own labels, e.g. for virtual albums: Favoriten=🩵 Favoriten,Porsche-Museum=🏎️ Porsche Museum
   for my $def (split(/\s*[,\n]\s*/, $av->("albumLabels", ""))) {
@@ -524,7 +524,7 @@ sub ImmichKiosk_BuildAlbums {
       $albums{$an}{label} = $lbl;
     }
     else {
-      Log3($name, 3, "$name: albumLabels: unknown album '$an'");
+      Log3($name, 3, ImmichKiosk_LogPrefix($name) . "albumLabels: unknown album '$an'");
     }
   }
   # pinned albums first (attribute order), rest alphabetical
@@ -568,7 +568,7 @@ sub ImmichKiosk_SelectAlbum {
   return "unknown album '$album'" if (!$e);
   # manual album change stops rotation
   if (!$fromRotation && ReadingsVal($name, "rotation", "off") eq "on") {
-    Log3($name, 3, "$name: manual album change - stopping rotation");
+    Log3($name, 3, ImmichKiosk_LogPrefix($name) . "manual album change - stopping rotation");
     ImmichKiosk_Rotate($hash, "stop");
   }
   readingsBeginUpdate($hash);
@@ -578,7 +578,7 @@ sub ImmichKiosk_SelectAlbum {
   readingsBulkUpdate($hash, "url", ImmichKiosk_BuildUrl($hash, $e, 0));
   readingsBulkUpdate($hash, "state", $album);
   readingsEndUpdate($hash, 1);
-  Log3($name, 3, "$name: loading album $album");
+  Log3($name, 3, ImmichKiosk_LogPrefix($name) . "loading album $album");
   if ($stats) {
     ImmichKiosk_StatsUpdate($hash, $album, @{$stats});
   }
@@ -624,7 +624,7 @@ sub ImmichKiosk_ExcludeIds {
       push(@ids, $id);
     }
     else {
-      Log3($name, 3, "$name: excludePeople: unknown person '$x'");
+      Log3($name, 3, ImmichKiosk_LogPrefix($name) . "excludePeople: unknown person '$x'");
     }
   }
   return @ids;
@@ -649,7 +649,7 @@ sub ImmichKiosk_SendUrl {
 sub ImmichKiosk_Rotate {
   my ($hash, $cmd) = @_;
   my $name = $hash->{NAME};
-  Log3($name, 4, "$name: rotation $cmd");
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "rotation $cmd");
   if ($cmd eq "stop") {
     RemoveInternalTimer($hash, "ImmichKiosk_RotateTimer");
     # invalidate pending asynchronous rotation steps
@@ -662,7 +662,7 @@ sub ImmichKiosk_Rotate {
     readingsBulkUpdate($hash, ".rotationUntilTs", 0);
     readingsBulkUpdate($hash, ".rotationStartTs", 0);
     readingsEndUpdate($hash, 1);
-    Log3($name, 3, "$name: rotation stopped");
+    Log3($name, 3, ImmichKiosk_LogPrefix($name) . "rotation stopped");
     return;
   }
   readingsSingleUpdate($hash, "rotation", "on", 1) if ($cmd eq "start");
@@ -672,7 +672,7 @@ sub ImmichKiosk_Rotate {
     my $ts = ReadingsNum($name, ".rotationUntilTs", 0);
     if ($ts > time() + 5) {
       ImmichKiosk_RotateAt($hash, $ts);
-      Log3($name, 3, "$name: rotation resumed until " . FmtDateTime($ts));
+      Log3($name, 3, ImmichKiosk_LogPrefix($name) . "rotation resumed until " . FmtDateTime($ts));
       return;
     }
   }
@@ -686,7 +686,7 @@ sub ImmichKiosk_Rotate {
 }
 sub ImmichKiosk_RotateAt {
   my ($hash, $ts) = @_;
-  Log3($hash->{NAME}, 4, "$hash->{NAME}: rotation timer set to " . FmtDateTime($ts));
+  Log3($hash->{NAME}, 4, ImmichKiosk_LogPrefix($hash->{NAME}) . "rotation timer set to " . FmtDateTime($ts));
   RemoveInternalTimer($hash, "ImmichKiosk_RotateTimer");
   InternalTimer($ts, "ImmichKiosk_RotateTimer", $hash);
   return;
@@ -728,7 +728,7 @@ sub ImmichKiosk_RotateNext {
     $pos = $dir > 0 ? -1 : 0 if (!defined($pos));
     $n = $real[($pos + $dir) % @real];
   }
-  Log3($name, 4, "$name: rotation list (" . scalar(@real) . "): " . join(",", @real) . "; current $cur, last "
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "rotation list (" . scalar(@real) . "): " . join(",", @real) . "; current $cur, last "
                . ReadingsVal($name, ".rotationLast", "-") . ", direction $dir -> $n" . ($keep ? " (kept)" : ""));
   ImmichKiosk_Stats($hash, $n, sub { ImmichKiosk_RotateApply($hash, { album => $n, keep => $keep, gen => $gen }, @_) });
   return;
@@ -838,7 +838,7 @@ sub ImmichKiosk_StatsParse {
     "splitview-landscape" => $p + $q + int(($l + 1) / 2),
   );
   my $slides = $slides{$ctx->{layout}} // ($l + $p + $q);
-  Log3($hash->{NAME}, 4, "$hash->{NAME}: $ctx->{album}: landscape $l, portrait $p, square/unknown $q, layout $ctx->{layout} -> $slides slides");
+  Log3($hash->{NAME}, 4, ImmichKiosk_LogPrefix($hash->{NAME}) . "$ctx->{album}: landscape $l, portrait $p, square/unknown $q, layout $ctx->{layout} -> $slides slides");
   # favorites / people: counted images; albums: asset count from Immich
   return $ctx->{cb}->(($ctx->{fav} || $ctx->{person}) ? $l + $p + $q : $ctx->{count}, $slides);
 }
@@ -855,7 +855,7 @@ sub ImmichKiosk_FmtDur {
 sub ImmichKiosk_StatsUpdate {
   my ($hash, $album, $images, $slides) = @_;
   my $name = $hash->{NAME};
-  Log3($name, 4, "$name: $album: images " . ($images // "-") . ", slides " . ($slides // "-"));
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "$album: images " . ($images // "-") . ", slides " . ($slides // "-"));
   # album changed in the meantime
   return if (ReadingsVal($name, "album", "") ne $album);
   readingsBeginUpdate($hash);
@@ -871,13 +871,13 @@ sub ImmichKiosk_CurrentChanged {
   my $album = ReadingsVal($name, "album", "");
   my $e     = $hash->{helper}{albums}{$album};
   if ($album ne "" && !$e) {
-    Log3($name, 3, "$name: current album $album no longer exists");
+    Log3($name, 3, ImmichKiosk_LogPrefix($name) . "current album $album no longer exists");
     return;
   }
   return if (!$e);
   # members changed: update albumId, url and display (no rotation stop, rotation never shows virtual albums)
   if (join(",", @{$e->{ids}}) ne ReadingsVal($name, "albumId", "")) {
-    Log3($name, 3, "$name: members of current album $album changed, reloading");
+    Log3($name, 3, ImmichKiosk_LogPrefix($name) . "members of current album $album changed, reloading");
     ImmichKiosk_SelectAlbum($hash, $album, 1);
     return;
   }
@@ -919,7 +919,7 @@ sub ImmichKiosk_RotateApply {
   else {
     ImmichKiosk_SelectAlbum($hash, $n, 1, [ $images, $slides ]);
   }
-  Log3($name, 3, "$name: rotation - $n ($s slides, $dur) until " . FmtDateTime($ts) . ($ctx->{keep} ? " (current album)" : ""));
+  Log3($name, 3, ImmichKiosk_LogPrefix($name) . "rotation - $n ($s slides, $dur) until " . FmtDateTime($ts) . ($ctx->{keep} ? " (current album)" : ""));
   return;
 }
 sub ImmichKiosk_ProgressTimer {
@@ -937,7 +937,7 @@ sub ImmichKiosk_ProgressTimer {
       $p = 100 if ($p > 100);
     }
   }
-  Log3($name, 5, "$name: rotation progress $p%");
+  Log3($name, 5, ImmichKiosk_LogPrefix($name) . "rotation progress $p%");
   readingsSingleUpdate($hash, "rotationProgress", $p, 1) if (ReadingsVal($name, "rotationProgress", "") ne $p);
   return;
 }
@@ -983,7 +983,7 @@ sub ImmichKiosk_FullyCallback {
     return;
   }
   ImmichKiosk_ClearError($hash, "Fully");
-  Log3($name, 4, "$name: Fully $cmd ok");
+  Log3($name, 4, ImmichKiosk_LogPrefix($name) . "Fully $cmd ok");
   $param->{next}->() if (ref($param->{next}) eq "CODE");
   return;
 }
@@ -1016,7 +1016,7 @@ sub ImmichKiosk_ResolveAlbum {
   my @order = @{$hash->{helper}{order} // []};
   my @hit   = grep { ImmichKiosk_Label($a->{$_}, $_) eq $arg } @order;
   if (@hit == 1) {
-    Log3($name, 4, "$name: album '$arg' resolved via label to $hit[0]");
+    Log3($name, 4, ImmichKiosk_LogPrefix($name) . "album '$arg' resolved via label to $hit[0]");
     return ($hit[0]);
   }
   my $n = ImmichKiosk_Normalize($arg);
@@ -1024,7 +1024,7 @@ sub ImmichKiosk_ResolveAlbum {
   # several labels may be identical after removing commas: fall through to the normalized comparison
   @hit = grep { ImmichKiosk_Normalize($_) eq $n || ImmichKiosk_Normalize(ImmichKiosk_Label($a->{$_}, $_)) eq $n } @order;
   if (@hit == 1) {
-    Log3($name, 4, "$name: album '$arg' resolved via normalized name to $hit[0]");
+    Log3($name, 4, ImmichKiosk_LogPrefix($name) . "album '$arg' resolved via normalized name to $hit[0]");
     return ($hit[0]);
   }
   return (undef, "album '$arg' is ambiguous: " . join(", ", @hit)) if (@hit > 1);
@@ -1048,7 +1048,7 @@ sub ImmichKiosk_Error {
   $msg = "$src: $msg";
   # log a repeated error only at verbose 4
   my $new = ReadingsVal($name, "lastError", "") ne $msg;
-  Log3($name, $new ? 2 : 4, "$name: $msg");
+  Log3($name, $new ? 2 : 4, ImmichKiosk_LogPrefix($name) . "$msg");
   readingsSingleUpdate($hash, "lastError", $msg, 1) if ($new);
   return $msg;
 }
@@ -1057,7 +1057,7 @@ sub ImmichKiosk_ClearError {
   my $name = $hash->{NAME};
   # only clear errors of the same source (Immich / Fully)
   return if (ReadingsVal($name, "lastError", "") !~ /^\Q$src\E:/);
-  Log3($name, 3, "$name: $src ok again");
+  Log3($name, 3, ImmichKiosk_LogPrefix($name) . "$src ok again");
   readingsDelete($hash, "lastError");
   return;
 }
@@ -1091,6 +1091,14 @@ sub ImmichKiosk_Http {
   HttpUtils_NonblockingGet($param);
   return;
 }
+sub ImmichKiosk_LogPrefix {
+  my ($name) = @_;
+  my $p = AttrVal($name, "logEntryPrefix", "none");
+  return "$name: " if ($p eq "none" || $p eq "");
+  # modern: picture frame emoji (U+1F5BC U+FE0F) as UTF-8 bytes
+  return "\xF0\x9F\x96\xBC\xEF\xB8\x8F $name: " if ($p eq "modern");
+  return "$p $name: ";
+}
 sub ImmichKiosk_LogMasked {
   my ($hash, $lvl, $msg) = @_;
   my $name = $hash->{NAME};
@@ -1107,7 +1115,7 @@ sub ImmichKiosk_LogMasked {
   $msg =~ s/(password=)[^&\s:]*/$1***/gi;
   $msg =~ s/(password%3D)(?:(?!%26)[^&\s])*/$1***/gi;
   $msg =~ s/(x-api-key:\s*)\S+/$1***/gi;
-  Log3($name, $lvl, "$name: $msg");
+  Log3($name, $lvl, ImmichKiosk_LogPrefix($name) . "$msg");
   return;
 }
 sub ImmichKiosk_Trunc {
@@ -1274,6 +1282,12 @@ sub ImmichKiosk_GetSecret {
       Fully Kiosk Browser REST endpoint, e.g. <code>http://10.3.3.50:2323</code>.
       If set, the kiosk URL is stored as Fully start URL and loaded, and the commands nextImage, prevImage,
       addToFavorites and removeFromFavorites become available.</li>
+    <li><a id="ImmichKiosk-attr-logEntryPrefix"></a><code>logEntryPrefix none|modern|&lt;text&gt;</code><br>
+      Prefix for the module's log entries. Default: none.<br>
+      <code>none</code>: <code>immichkiosk: loading album Favoriten</code><br>
+      <code>modern</code>: <code>&#x1F5BC;&#xFE0F; immichkiosk: loading album Favoriten</code><br>
+      <code>&lt;text&gt;</code>: any text (also emojis), e.g. <code>attr immichkiosk logEntryPrefix [Kiosk]</code> gives
+      <code>[Kiosk] immichkiosk: loading album Favoriten</code></li>
   </ul><br>
   <b>FHEMApp</b>
   <ul>
@@ -1464,6 +1478,12 @@ sub ImmichKiosk_GetSecret {
       REST-Endpunkt des Fully Kiosk Browser, z.B. <code>http://10.3.3.50:2323</code>.
       Wenn gesetzt, wird die Kiosk-URL als Fully-Start-URL gespeichert und geladen, und die Befehle nextImage, prevImage,
       addToFavorites und removeFromFavorites stehen zur Verf&uuml;gung.</li>
+    <li><a id="ImmichKiosk-attr-logEntryPrefix"></a><code>logEntryPrefix none|modern|&lt;Text&gt;</code><br>
+      Pr&auml;fix f&uuml;r die Logeintr&auml;ge des Moduls. Standard: none.<br>
+      <code>none</code>: <code>immichkiosk: loading album Favoriten</code><br>
+      <code>modern</code>: <code>&#x1F5BC;&#xFE0F; immichkiosk: loading album Favoriten</code><br>
+      <code>&lt;Text&gt;</code>: beliebiger Text (auch Emojis), z.B. ergibt <code>attr immichkiosk logEntryPrefix [Kiosk]</code>
+      <code>[Kiosk] immichkiosk: loading album Favoriten</code></li>
   </ul><br>
   <b>FHEMApp</b>
   <ul>
