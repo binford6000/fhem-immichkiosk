@@ -2,7 +2,7 @@
 ##############################################################################
 # 70_ImmichKiosk.pm
 # Controls immich-kiosk (https://github.com/damongolding/immich-kiosk) from FHEM
-# Note: this module was and is developed with LLM assistance.
+# Note: this module is developed with LLM assistance.
 #
 # Copyright (C) 2026 binford6000
 #
@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.5";
+my $IK_VERSION = "0.6.6";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, not hidden)
@@ -1149,13 +1149,13 @@ sub ImmichKiosk_GetSecret {
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
 <h3>Immich Kiosk Control</h3>
 <ul>
-  <u><b>ImmichKiosk - controls album selection and rotation of immich-kiosk</b></u><br>
-  Controls an <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a> slideshow.
+  <u><b>&#x1F5BC;&#xFE0F; ImmichKiosk - controls album selection and rotation of immich-kiosk</b></u><br>
+  The module 70_ImmichKiosk.pm controls an <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a> slideshow.
   Albums are read from the Immich API; the selected album is passed to immich-kiosk as URL parameter,
   so the kiosk configuration file is never modified. Optionally the URL is sent to a
   Fully Kiosk Browser via its REST API.<br>
   Source: <a href="https://github.com/binford6000/fhem-immichkiosk">github.com/binford6000/fhem-immichkiosk</a><br>
-  &#x2139;&#xFE0F; This module was and is developed with &#x2734;&#xFE0F; LLM assistance.
+  &#x2139;&#xFE0F; The module is developed with &#x2734;&#xFE0F; LLM assistance.
   It is tested in the maintainer's own setup, both on a hardware photo frame with Fully integration and in various browsers;
   &#x26A0;&#xFE0F; use at your own risk.<br><br>
   <a id="ImmichKiosk-define"></a>
@@ -1345,13 +1345,13 @@ sub ImmichKiosk_GetSecret {
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
 <h3>Immich Kiosk Steuerung</h3>
 <ul>
-  <u><b>ImmichKiosk - Steuert Albumauswahl und Rotation von immich-kiosk</b></u><br>
-  Steuert eine <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a>-Diashow.
+  <u><b>&#x1F5BC;&#xFE0F; ImmichKiosk - Steuert Albumauswahl und Rotation von immich-kiosk</b></u><br>
+  Das Modul 70_ImmichKiosk.pm steuert eine <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a>-Diashow.
   Die Alben werden &uuml;ber die Immich-API gelesen; das gew&auml;hlte Album wird immich-kiosk als URL-Parameter
   &uuml;bergeben, die Konfigurationsdatei des Kiosk wird nie ver&auml;ndert. Optional wird die URL per REST-API
   an einen Fully Kiosk Browser gesendet.<br>
   Quelle: <a href="https://github.com/binford6000/fhem-immichkiosk">github.com/binford6000/fhem-immichkiosk</a><br>
-  &#x2139;&#xFE0F; Dieses Modul wurde und wird mit &#x2734;&#xFE0F; LLM-Unterst&uuml;tzung entwickelt.
+  &#x2139;&#xFE0F; Das Modul wird mit &#x2734;&#xFE0F; LLM-Unterst&uuml;tzung entwickelt.
   Es ist im eigenen Setup des Maintainers sowohl auf einem Hardware-Bilderrahmen mit Fully-Integration als auch in diversen Browsern getestet;
   &#x26A0;&#xFE0F; Nutzung auf eigene Gefahr.<br><br>
   <a id="ImmichKiosk-define"></a>

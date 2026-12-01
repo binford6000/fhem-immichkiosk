@@ -6,7 +6,7 @@ URL to a Fully Kiosk Browser via its REST API.
 
 No SSH, no scripts on the kiosk host, no changes to `config.yaml`.
 
-> ℹ️ This module was and is developed with ✴️ LLM assistance.
+> ℹ️ The module is developed with ✴️ LLM assistance.
 > It is tested in the maintainer's own setup, both on a hardware photo frame with Fully integration and in various browsers;
 > ⚠️ use at your own risk.
 
