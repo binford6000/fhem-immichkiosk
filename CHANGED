@@ -1,3 +1,4 @@
+2026-12-01 0.6.5 commandref: reworded note on LLM assistance and testing
 2026-12-01 0.6.4 changing DEF (modify) no longer sets the default attributes room, webCmd,
                  cmdIcon and icon again - only on the first define
 2026-12-01 0.6.3 new attribute logEntryPrefix: none (default), modern (picture frame emoji)

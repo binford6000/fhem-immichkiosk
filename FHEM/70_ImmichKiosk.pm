@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.4";
+my $IK_VERSION = "0.6.5";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, not hidden)
@@ -1155,8 +1155,9 @@ sub ImmichKiosk_GetSecret {
   so the kiosk configuration file is never modified. Optionally the URL is sent to a
   Fully Kiosk Browser via its REST API.<br>
   Source: <a href="https://github.com/binford6000/fhem-immichkiosk">github.com/binford6000/fhem-immichkiosk</a><br>
-  <b>Note:</b> this module was and is developed with AI assistance ("vibe coded", Claude by Anthropic).
-  It is tested in the maintainer's own setup; use at your own risk.<br><br>
+  &#x2139;&#xFE0F; This module was and is developed with &#x2734;&#xFE0F; LLM assistance.
+  It is tested in the maintainer's own setup, both on a hardware photo frame with Fully integration and in various browsers;
+  &#x26A0;&#xFE0F; use at your own risk.<br><br>
   <a id="ImmichKiosk-define"></a>
   <b>Define</b>
   <ul>
@@ -1350,8 +1351,9 @@ sub ImmichKiosk_GetSecret {
   &uuml;bergeben, die Konfigurationsdatei des Kiosk wird nie ver&auml;ndert. Optional wird die URL per REST-API
   an einen Fully Kiosk Browser gesendet.<br>
   Quelle: <a href="https://github.com/binford6000/fhem-immichkiosk">github.com/binford6000/fhem-immichkiosk</a><br>
-  <b>Hinweis:</b> Dieses Modul wurde und wird mit KI-Unterst&uuml;tzung entwickelt (&bdquo;vibe coded&ldquo;, Claude von Anthropic).
-  Es ist im eigenen Setup des Maintainers getestet; Nutzung auf eigene Gefahr.<br><br>
+  &#x2139;&#xFE0F; Dieses Modul wurde und wird mit &#x2734;&#xFE0F; LLM-Unterst&uuml;tzung entwickelt.
+  Es ist im eigenen Setup des Maintainers sowohl auf einem Hardware-Bilderrahmen mit Fully-Integration als auch in diversen Browsern getestet;
+  &#x26A0;&#xFE0F; Nutzung auf eigene Gefahr.<br><br>
   <a id="ImmichKiosk-define"></a>
   <b>Define</b>
   <ul>
