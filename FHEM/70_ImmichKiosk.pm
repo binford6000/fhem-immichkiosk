@@ -1347,7 +1347,7 @@ sub ImmichKiosk_GetSecret {
       same order as albumList; virtual albums use their name unless set via albumLabels</li>
     <li><code>albumLabel</code> - label of the selected album</li>
     <li><code>albumCount</code> - number of selectable albums</li>
-    <li><code>peopleList</code> - names of all named persons from Immich (for virtualAlbums / excludePeople)</li>
+    <li><code>peopleList</code> - names of all named, not hidden persons from Immich (for virtualAlbums / excludePeople; hidden ones only via get people)</li>
     <li><code>url</code> - kiosk URL of the selected album, without password</li>
     <li><code>lastReread</code> - time of the last successful album reread</li>
     <li><code>lastCommand</code> - last command sent to Fully (nextImage, prevImage, addToFavorites, removeFromFavorites)</li>
@@ -1558,7 +1558,7 @@ sub ImmichKiosk_GetSecret {
       gleiche Reihenfolge wie albumList; virtuelle Alben nutzen ihren Namen, sofern nicht per albumLabels gesetzt</li>
     <li><code>albumLabel</code> - Label des gew&auml;hlten Albums</li>
     <li><code>albumCount</code> - Anzahl der w&auml;hlbaren Alben</li>
-    <li><code>peopleList</code> - Namen aller benannten Personen aus Immich (f&uuml;r virtualAlbums / excludePeople)</li>
+    <li><code>peopleList</code> - Namen aller benannten, nicht ausgeblendeten Personen aus Immich (f&uuml;r virtualAlbums / excludePeople; ausgeblendete nur &uuml;ber get people)</li>
     <li><code>url</code> - Kiosk-URL des gew&auml;hlten Albums, ohne Passwort</li>
     <li><code>lastReread</code> - Zeitpunkt des letzten erfolgreichen Einlesens</li>
     <li><code>lastCommand</code> - letzter an Fully gesendeter Befehl (nextImage, prevImage, addToFavorites, removeFromFavorites)</li>
