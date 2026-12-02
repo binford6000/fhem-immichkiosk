@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.7";
+my $IK_VERSION = "0.6.8";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, not hidden)
@@ -51,7 +51,7 @@ sub ImmichKiosk_Initialize {
   $hash->{GetFn}    = "ImmichKiosk_Get";
   $hash->{AttrFn}   = "ImmichKiosk_Attr";
   $hash->{NotifyFn} = "ImmichKiosk_Notify";
-  $hash->{AttrList} = "disable:0,1 imageDuration imageBuffer layout:single,portrait,landscape,splitview,splitview-landscape splitviewSource:same,random showProgressBar:0,1 transition:none,fade,cross-fade,slide-up,slide-right,slide-down,slide-left,slide-random,push-up,push-right,push-down,push-left,push-random "
+  $hash->{AttrList} = "disable:0,1 imageDuration imageBuffer layout:single,portrait,landscape,splitview,splitview-landscape splitviewSource:same,random showProgressBar:0,1 progressBarPosition:top,bottom transition:none,fade,cross-fade,slide-up,slide-right,slide-down,slide-left,slide-random,push-up,push-right,push-down,push-left,push-random "
                     . "rotationExclude:textField-long rotationMax rotationRetry progressInterval "
                     . "albumOrder:textField-long albumExclude:textField-long virtualAlbums:textField-long albumLabels:textField-long excludePeople:textField-long "
                     . "albumRefreshInterval urlParams fullyUrl logEntryPrefix " . $readingFnAttributes;
@@ -288,7 +288,7 @@ sub ImmichKiosk_Attr {
     CommandAttr(undef, "$name webCmd $IK_WEBCMD") if ($cmd eq "del" && $wc eq $IK_WEBCMD_FULL);
   }
   # list-relevant attributes: rebuild with the new value (it is applied after this function returns)
-  if ($attr =~ /^(excludePeople|imageDuration|layout|splitviewSource|showProgressBar|transition|urlParams)$/ && $init_done) {
+  if ($attr =~ /^(excludePeople|imageDuration|layout|splitviewSource|showProgressBar|progressBarPosition|transition|urlParams)$/ && $init_done) {
     # URL-relevant attribute: new URL for the current album (also recalculates albumSlides / albumDuration)
     RemoveInternalTimer($hash, "ImmichKiosk_ReloadCurrent");
     InternalTimer(gettimeofday() + 1, "ImmichKiosk_ReloadCurrent", $hash);
@@ -602,6 +602,8 @@ sub ImmichKiosk_BuildUrl {
   push(@p, "splitview_source=$svs") if ($svs ne "");
   my $spb = AttrVal($name, "showProgressBar", "");
   push(@p, "show_progress_bar=" . ($spb ? "true" : "false")) if ($spb ne "");
+  my $pbp = AttrVal($name, "progressBarPosition", "");
+  push(@p, "progress_bar_position=$pbp") if ($pbp ne "");
   my $tr = AttrVal($name, "transition", "");
   push(@p, "transition=$tr") if ($tr ne "");
   my $extra = AttrVal($name, "urlParams", "");
@@ -1251,7 +1253,12 @@ sub ImmichKiosk_GetSecret {
       Unset: no URL parameter (kiosk config applies). Does not affect the slide calculation.</li>
     <li><a id="ImmichKiosk-attr-showProgressBar"></a><code>showProgressBar 0|1</code><br>
       Progress bar showing the remaining display time of the current image. Passed as URL parameter show_progress_bar.
-      Unset: no URL parameter (kiosk config applies, kiosk default: off).</li>
+      Unset: no URL parameter (kiosk config applies, kiosk default: off).<br>
+      The colour is not a kiosk option; it can be changed in the kiosk custom CSS, e.g.
+      <code>.progress--bar { background-color: #e5006d !important; }</code></li>
+    <li><a id="ImmichKiosk-attr-progressBarPosition"></a><code>progressBarPosition top|bottom</code><br>
+      Position of the progress bar. Passed as URL parameter progress_bar_position.
+      Unset: no URL parameter (kiosk config applies, kiosk default: top).</li>
     <li><a id="ImmichKiosk-attr-transition"></a><code>transition none|fade|cross-fade|slide-*|push-*</code><br>
       Transition between images: none, fade, cross-fade, slide-up|right|down|left|random, push-up|right|down|left|random.
       Passed as URL parameter transition. Unset: no URL parameter (kiosk config applies, kiosk default: none).
@@ -1454,7 +1461,12 @@ sub ImmichKiosk_GetSecret {
       Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration). Hat keinen Einfluss auf die Slide-Berechnung.</li>
     <li><a id="ImmichKiosk-attr-showProgressBar"></a><code>showProgressBar 0|1</code><br>
       Fortschrittsbalken mit der verbleibenden Anzeigedauer des aktuellen Bildes. Wird als URL-Parameter show_progress_bar &uuml;bergeben.
-      Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration, Kiosk-Standard: aus).</li>
+      Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration, Kiosk-Standard: aus).<br>
+      Die Farbe ist keine Kiosk-Option; sie l&auml;sst sich im Custom-CSS des Kiosk &auml;ndern, z.B.
+      <code>.progress--bar { background-color: #e5006d !important; }</code></li>
+    <li><a id="ImmichKiosk-attr-progressBarPosition"></a><code>progressBarPosition top|bottom</code><br>
+      Position des Fortschrittsbalkens. Wird als URL-Parameter progress_bar_position &uuml;bergeben.
+      Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration, Kiosk-Standard: top).</li>
     <li><a id="ImmichKiosk-attr-transition"></a><code>transition none|fade|cross-fade|slide-*|push-*</code><br>
       &Uuml;bergang zwischen den Bildern: none, fade, cross-fade, slide-up|right|down|left|random, push-up|right|down|left|random.
       Wird als URL-Parameter transition &uuml;bergeben. Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration,
