@@ -1,3 +1,5 @@
+2026-12-02 0.6.9 people: persons hidden in Immich are now loaded; get people marks them (hidden),
+                 excludePeople resolves them by name; peopleList / virtualAlbums stay without them
 2026-12-02 0.6.8 new attribute progressBarPosition (top|bottom), URL parameter progress_bar_position
 2026-12-02 0.6.7 new attributes showProgressBar (0|1) and transition, passed as URL parameters
                  show_progress_bar / transition; changing a URL-relevant attribute (imageDuration,

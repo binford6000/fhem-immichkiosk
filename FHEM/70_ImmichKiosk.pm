@@ -25,10 +25,10 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.8";
+my $IK_VERSION = "0.6.9";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
-# raw Immich people lists per device (named, not hidden)
+# raw Immich people lists per device (named, incl. hidden)
 my %IK_PEOPLE;
 my %IK_SPECIAL = map { $_ => 1 } qw(all owned shared favorites);
 my %IK_JS = (
@@ -246,8 +246,9 @@ sub ImmichKiosk_Get {
   if ($cmd eq "people") {
     my $pp = $hash->{helper}{people} // {};
     return "no people loaded - the apiKey needs permission person.read, then: set $name reread" if (!%{$pp});
-    my $ret = sprintf("%-25s %s\n", "Person", "ID");
-    $ret .= sprintf("%-25s %s\n", $_, $pp->{$_}{id}) for (sort { lc($a) cmp lc($b) } keys %{$pp});
+    my $ret = sprintf("%-25s %-36s  %s\n", "Person", "ID", "");
+    $ret .= sprintf("%-25s %-36s  %s\n", $_, $pp->{$_}{id}, $pp->{$_}{hidden} ? "(hidden)" : "") for (sort { lc($a) cmp lc($b) } keys %{$pp});
+    $ret =~ s/ +$//mg;
     return $ret;
   }
   return "Unknown argument $cmd, choose one of albums:noArg people:noArg";
@@ -372,7 +373,7 @@ sub ImmichKiosk_PeopleFetch {
   my ($hash, $next, $page, $acc) = @_;
   my $key = ImmichKiosk_GetSecret($hash, "apiKey") // "";
   ImmichKiosk_Http($hash, {
-    url      => "$hash->{IMMICH_URL}/api/people?withHidden=false&size=1000&page=$page",
+    url      => "$hash->{IMMICH_URL}/api/people?withHidden=true&size=1000&page=$page",
     timeout  => 10,
     method   => "GET",
     header   => "Accept: application/json\r\nx-api-key: $key",
@@ -400,7 +401,8 @@ sub ImmichKiosk_PeopleCallback {
     }
     return ImmichKiosk_RereadDone($hash, $param->{next});
   }
-  push(@{$param->{ikAcc}}, grep { ($_->{name} // "") ne "" && !$_->{isHidden} } @{$res->{people}});
+  # hidden persons are kept (only usable in excludePeople)
+  push(@{$param->{ikAcc}}, grep { ($_->{name} // "") ne "" } @{$res->{people}});
   return ImmichKiosk_PeopleFetch($hash, $param->{next}, $param->{ikPage} + 1, $param->{ikAcc}) if ($res->{hasNextPage});
   $IK_PEOPLE{$name} = $param->{ikAcc};
   return ImmichKiosk_RereadDone($hash, $param->{next});
@@ -448,18 +450,21 @@ sub ImmichKiosk_BuildAlbums {
   }
   my @real = sort keys %albums;
   # people: cleaned name (like album names) -> id, label
-  my %people;
-  for my $pe (@{$IK_PEOPLE{$name} // []}) {
+  # hidden persons: only for excludePeople, not in peopleList / virtualAlbums;
+  # visible persons first, so they keep the plain name on name collisions
+  my (%people, %allPeople);
+  for my $pe (sort { ($a->{isHidden} ? 1 : 0) <=> ($b->{isHidden} ? 1 : 0) } @{$IK_PEOPLE{$name} // []}) {
     my $n = ImmichKiosk_CleanName($pe->{name});
     next if ($n eq "");
     my ($base, $i) = ($n, 2);
-    while (exists($people{$n})) {
+    while (exists($allPeople{$n})) {
       $n = "$base-$i";
       $i++;
     }
-    $people{$n} = { id => $pe->{id}, label => encode("UTF-8", $pe->{name}) };
+    $allPeople{$n} = { id => $pe->{id}, label => encode("UTF-8", $pe->{name}), hidden => $pe->{isHidden} ? 1 : 0 };
+    $people{$n} = $allPeople{$n} if (!$pe->{isHidden});
   }
-  $hash->{helper}{people} = \%people if ($IK_PEOPLE{$name});
+  $hash->{helper}{people} = \%allPeople if ($IK_PEOPLE{$name});
   my %pid = map { lc($_) => $people{$_}{id} } keys %people;
   for my $def (split(/\s+/, $av->("virtualAlbums", ""))) {
     my ($vname, $members) = split(/=/, $def, 2);
@@ -1218,7 +1223,8 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-get-albums"></a><code>albums</code><br>
       Lists all albums with asset count and ID(s).</li>
     <li><a id="ImmichKiosk-get-people"></a><code>people</code><br>
-      Lists all named, not hidden persons from Immich with their ID (requires permission person.read).</li>
+      Lists all named persons from Immich with their ID (requires permission person.read).
+      Persons hidden in Immich are marked (hidden) - usable only in excludePeople.</li>
   </ul><br>
   <a id="ImmichKiosk-attr"></a>
   <b>Attributes</b>
@@ -1286,7 +1292,8 @@ sub ImmichKiosk_GetSecret {
       Example: <code>Kids=@Hannah,@Toni KidsTogether=@Hannah+@Toni</code></li>
     <li><a id="ImmichKiosk-attr-excludePeople"></a><code>excludePeople &lt;person&gt;,&lt;person&gt; ...</code><br>
       Images showing one of these persons are never shown (kiosk exclude_person), for albums and people alike.
-      Names from <code>get people</code> (optionally prefixed with @) or person IDs, separated by comma or whitespace.
+      Names from <code>get people</code> (optionally prefixed with @, persons hidden in Immich included) or person IDs,
+      separated by comma or whitespace.
       albumImages / albumSlides do not take this into account.</li>
     <li><a id="ImmichKiosk-attr-albumLabels"></a><code>albumLabels &lt;album&gt;=&lt;label&gt;,&lt;album&gt;=&lt;label&gt; ...</code><br>
       Own labels (readings albumLabel / albumLabelList), mainly for virtual albums, which otherwise use their name.
@@ -1426,7 +1433,8 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-get-albums"></a><code>albums</code><br>
       Listet alle Alben mit Bildanzahl und ID(s).</li>
     <li><a id="ImmichKiosk-get-people"></a><code>people</code><br>
-      Listet alle benannten, nicht versteckten Personen aus Immich mit ihrer ID (ben&ouml;tigt die Berechtigung person.read).</li>
+      Listet alle benannten Personen aus Immich mit ihrer ID (ben&ouml;tigt die Berechtigung person.read).
+      In Immich ausgeblendete Personen sind mit (hidden) markiert - nur in excludePeople verwendbar.</li>
   </ul><br>
   <a id="ImmichKiosk-attr"></a>
   <b>Attribute</b>
@@ -1495,7 +1503,8 @@ sub ImmichKiosk_GetSecret {
       Beispiel: <code>Kinder=@Hannah,@Toni KinderZusammen=@Hannah+@Toni</code></li>
     <li><a id="ImmichKiosk-attr-excludePeople"></a><code>excludePeople &lt;Person&gt;,&lt;Person&gt; ...</code><br>
       Bilder mit einer dieser Personen werden nie angezeigt (Kiosk exclude_person), bei Alben wie bei Personen.
-      Namen aus <code>get people</code> (optional mit @ davor) oder Personen-IDs, getrennt durch Komma oder Leerzeichen.
+      Namen aus <code>get people</code> (optional mit @ davor, auch in Immich ausgeblendete Personen) oder Personen-IDs,
+      getrennt durch Komma oder Leerzeichen.
       albumImages / albumSlides ber&uuml;cksichtigen das nicht.</li>
     <li><a id="ImmichKiosk-attr-albumLabels"></a><code>albumLabels &lt;Album&gt;=&lt;Label&gt;,&lt;Album&gt;=&lt;Label&gt; ...</code><br>
       Eigene Labels (Readings albumLabel / albumLabelList), vor allem f&uuml;r virtuelle Alben, die sonst ihren Namen nutzen.
