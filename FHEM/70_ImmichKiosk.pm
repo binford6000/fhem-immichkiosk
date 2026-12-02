@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.6";
+my $IK_VERSION = "0.6.7";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, not hidden)
@@ -51,7 +51,7 @@ sub ImmichKiosk_Initialize {
   $hash->{GetFn}    = "ImmichKiosk_Get";
   $hash->{AttrFn}   = "ImmichKiosk_Attr";
   $hash->{NotifyFn} = "ImmichKiosk_Notify";
-  $hash->{AttrList} = "disable:0,1 imageDuration imageBuffer layout:single,portrait,landscape,splitview,splitview-landscape splitviewSource:same,random "
+  $hash->{AttrList} = "disable:0,1 imageDuration imageBuffer layout:single,portrait,landscape,splitview,splitview-landscape splitviewSource:same,random showProgressBar:0,1 transition:none,fade,cross-fade,slide-up,slide-right,slide-down,slide-left,slide-random,push-up,push-right,push-down,push-left,push-random "
                     . "rotationExclude:textField-long rotationMax rotationRetry progressInterval "
                     . "albumOrder:textField-long albumExclude:textField-long virtualAlbums:textField-long albumLabels:textField-long excludePeople:textField-long "
                     . "albumRefreshInterval urlParams fullyUrl logEntryPrefix " . $readingFnAttributes;
@@ -288,8 +288,8 @@ sub ImmichKiosk_Attr {
     CommandAttr(undef, "$name webCmd $IK_WEBCMD") if ($cmd eq "del" && $wc eq $IK_WEBCMD_FULL);
   }
   # list-relevant attributes: rebuild with the new value (it is applied after this function returns)
-  if ($attr eq "excludePeople" && $init_done) {
-    # new URL for the current album
+  if ($attr =~ /^(excludePeople|imageDuration|layout|splitviewSource|showProgressBar|transition|urlParams)$/ && $init_done) {
+    # URL-relevant attribute: new URL for the current album (also recalculates albumSlides / albumDuration)
     RemoveInternalTimer($hash, "ImmichKiosk_ReloadCurrent");
     InternalTimer(gettimeofday() + 1, "ImmichKiosk_ReloadCurrent", $hash);
   }
@@ -306,7 +306,7 @@ sub ImmichKiosk_Attr {
       InternalTimer(gettimeofday() + 1, "ImmichKiosk_CurrentChanged", $hash);
     }
   }
-  elsif ($attr =~ /^(layout|imageDuration|imageBuffer)$/ && $init_done) {
+  elsif ($attr eq "imageBuffer" && $init_done) {
     # recalculate albumSlides / albumDuration with the new value
     RemoveInternalTimer($hash, "ImmichKiosk_StatsRefresh");
     InternalTimer(gettimeofday() + 1, "ImmichKiosk_StatsRefresh", $hash);
@@ -600,6 +600,10 @@ sub ImmichKiosk_BuildUrl {
   push(@p, "layout=$layout") if ($layout ne "");
   my $svs = AttrVal($name, "splitviewSource", "");
   push(@p, "splitview_source=$svs") if ($svs ne "");
+  my $spb = AttrVal($name, "showProgressBar", "");
+  push(@p, "show_progress_bar=" . ($spb ? "true" : "false")) if ($spb ne "");
+  my $tr = AttrVal($name, "transition", "");
+  push(@p, "transition=$tr") if ($tr ne "");
   my $extra = AttrVal($name, "urlParams", "");
   $extra =~ s/^[?&]+//;
   push(@p, $extra) if ($extra ne "");
@@ -1245,6 +1249,13 @@ sub ImmichKiosk_GetSecret {
           (only relevant for virtual albums with several albums or persons)</li>
       </ul>
       Unset: no URL parameter (kiosk config applies). Does not affect the slide calculation.</li>
+    <li><a id="ImmichKiosk-attr-showProgressBar"></a><code>showProgressBar 0|1</code><br>
+      Progress bar showing the remaining display time of the current image. Passed as URL parameter show_progress_bar.
+      Unset: no URL parameter (kiosk config applies, kiosk default: off).</li>
+    <li><a id="ImmichKiosk-attr-transition"></a><code>transition none|fade|cross-fade|slide-*|push-*</code><br>
+      Transition between images: none, fade, cross-fade, slide-up|right|down|left|random, push-up|right|down|left|random.
+      Passed as URL parameter transition. Unset: no URL parameter (kiosk config applies, kiosk default: none).
+      The duration of a transition can be set via urlParams, e.g. <code>fade_transition_duration=2</code>.</li>
     <li><a id="ImmichKiosk-attr-rotationExclude"></a><code>rotationExclude &lt;album&gt; ...</code><br>
       Albums skipped by rotation, separated by comma or whitespace.</li>
     <li><a id="ImmichKiosk-attr-rotationMax"></a><code>rotationMax &lt;seconds&gt;</code><br>
@@ -1441,6 +1452,13 @@ sub ImmichKiosk_GetSecret {
           (nur bei virtuellen Alben mit mehreren Alben oder Personen relevant)</li>
       </ul>
       Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration). Hat keinen Einfluss auf die Slide-Berechnung.</li>
+    <li><a id="ImmichKiosk-attr-showProgressBar"></a><code>showProgressBar 0|1</code><br>
+      Fortschrittsbalken mit der verbleibenden Anzeigedauer des aktuellen Bildes. Wird als URL-Parameter show_progress_bar &uuml;bergeben.
+      Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration, Kiosk-Standard: aus).</li>
+    <li><a id="ImmichKiosk-attr-transition"></a><code>transition none|fade|cross-fade|slide-*|push-*</code><br>
+      &Uuml;bergang zwischen den Bildern: none, fade, cross-fade, slide-up|right|down|left|random, push-up|right|down|left|random.
+      Wird als URL-Parameter transition &uuml;bergeben. Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration,
+      Kiosk-Standard: none). Die Dauer eines &Uuml;bergangs l&auml;sst sich per urlParams setzen, z.B. <code>fade_transition_duration=2</code>.</li>
     <li><a id="ImmichKiosk-attr-rotationExclude"></a><code>rotationExclude &lt;Album&gt; ...</code><br>
       Alben, die die Rotation &uuml;berspringt, getrennt durch Komma oder Leerzeichen.</li>
     <li><a id="ImmichKiosk-attr-rotationMax"></a><code>rotationMax &lt;Sekunden&gt;</code><br>

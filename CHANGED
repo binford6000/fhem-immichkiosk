@@ -1,3 +1,7 @@
+2026-12-02 0.6.7 new attributes showProgressBar (0|1) and transition, passed as URL parameters
+                 show_progress_bar / transition; changing a URL-relevant attribute (imageDuration,
+                 layout, splitviewSource, urlParams, excludePeople, showProgressBar, transition)
+                 reloads the current album with the new URL
 2026-12-01 0.6.6 commandref: reworded introduction
 2026-12-01 0.6.5 commandref: reworded note on LLM assistance and testing
 2026-12-01 0.6.4 changing DEF (modify) no longer sets the default attributes room, webCmd,
