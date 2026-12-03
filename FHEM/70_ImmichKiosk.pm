@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.7.0";
+my $IK_VERSION = "0.7.1";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, incl. hidden)
@@ -290,6 +290,9 @@ sub ImmichKiosk_Attr {
         if ($m =~ /[@+]/ && $m !~ /^@[^,+@=]+(?:,@[^,+@=]+)*$/ && $m !~ /^@[^,+@=]+(?:\+@[^,+@=]+)+$/) {
           return "invalid entry '$def': people are written as \@a,\@b (any of them) or \@a+\@b (all together) and cannot be mixed with albums";
         }
+        # star rating: exactly one rating:1 .. rating:5, not mixed with albums
+        return "invalid entry '$def': star rating is written as rating:1 .. rating:5 and cannot be mixed with albums"
+          if ($m =~ /rating:/ && $m !~ /^rating:[1-5]$/);
         return "invalid entry '$def', expected <name>=<album>,<album>,..." if ($def !~ /^[^=,:]+=[^=]+$/);
       }
     }
@@ -501,6 +504,16 @@ sub ImmichKiosk_BuildAlbums {
         if (@pids && !@pmiss);
       next;
     }
+    # star rating: rating:1 .. rating:5 (kiosk URL parameter rating, exact number of stars)
+    if ($members =~ /^rating:/) {
+      if ($members =~ /^rating:([1-5])$/) {
+        $albums{$vname} = { ids => [ "rating:$1" ], count => undef, label => $vname, virtual => 1 };
+      }
+      else {
+        Log3($name, 3, ImmichKiosk_LogPrefix($name) . "virtual album $vname - invalid rating '$members' (allowed: rating:1 .. rating:5)");
+      }
+      next;
+    }
     my (@ids, @miss, %seen);
     my $count = 0;
     my @m = split(/,/, $members);
@@ -607,8 +620,8 @@ sub ImmichKiosk_SelectAlbum {
 sub ImmichKiosk_BuildUrl {
   my ($hash, $e, $withSecret) = @_;
   my $name = $hash->{NAME};
-  # person:<id> -> person=<id>, otherwise album=<id or keyword>
-  my @p = map { /^person:(.+)$/ ? "person=" . ImmichKiosk_UrlEnc($1) : "album=" . ImmichKiosk_UrlEnc($_) } @{$e->{ids}};
+  # person:<id> -> person=<id>, rating:<n> -> rating=<n>, otherwise album=<id or keyword>
+  my @p = map { /^person:(.+)$/ ? "person=" . ImmichKiosk_UrlEnc($1) : /^rating:([1-5])$/ ? "rating=$1" : "album=" . ImmichKiosk_UrlEnc($_) } @{$e->{ids}};
   push(@p, "require_all_people=true") if ($e->{peopleAll});
   push(@p, map { "exclude_person=" . ImmichKiosk_UrlEnc($_) } ImmichKiosk_ExcludeIds($hash));
   my $dur = AttrVal($name, "imageDuration", "");
@@ -768,14 +781,15 @@ sub ImmichKiosk_Stats {
   my @ids    = @{$e->{ids}};
   my $fav    = (@ids == 1 && $ids[0] eq "favorites") ? 1 : 0;
   my $person = (@ids && $ids[0] =~ /^person:/) ? 1 : 0;
+  my $rating = (@ids == 1 && $ids[0] =~ /^rating:([1-5])$/) ? $1 : 0;
   return $cb->(undef, undef) if (!@ids);
   # other kiosk keywords (all, owned, shared): would require counting the whole library
   return $cb->(undef, undef) if (!$fav && $IK_SPECIAL{$ids[0]});
   # single: every asset is one slide, no EXIF query needed
-  return $cb->($e->{count}, $e->{count}) if (!$fav && !$person && $layout eq "single");
+  return $cb->($e->{count}, $e->{count}) if (!$fav && !$person && !$rating && $layout eq "single");
   my $ctx = { album => $album, layout => $layout, cb => $cb, count => $e->{count}, fav => $fav,
-              person => $person, all => $e->{peopleAll}, npeople => scalar(@ids),
-              ids => $fav ? [undef] : [@ids], land => 0, port => 0, square => 0, page => 1 };
+              person => $person, rating => $rating, all => $e->{peopleAll}, npeople => scalar(@ids),
+              ids => ($fav || $rating) ? [undef] : [@ids], land => 0, port => 0, square => 0, page => 1 };
   ImmichKiosk_StatsFetch($hash, $ctx);
   return;
 }
@@ -785,6 +799,9 @@ sub ImmichKiosk_StatsFetch {
   my %q   = (type => "IMAGE", withExif => JSON::PP::true(), size => 1000, page => 0 + $ctx->{page});
   if ($ctx->{fav}) {
     $q{isFavorite} = JSON::PP::true();
+  }
+  elsif ($ctx->{rating}) {
+    $q{rating} = 0 + $ctx->{rating};
   }
   elsif ($ctx->{person}) {
     # one person per query, any/all is resolved by asset id in ImmichKiosk_StatsParse
@@ -862,8 +879,8 @@ sub ImmichKiosk_StatsParse {
   );
   my $slides = $slides{$ctx->{layout}} // ($l + $p + $q);
   Log3($hash->{NAME}, 4, ImmichKiosk_LogPrefix($hash->{NAME}) . "$ctx->{album}: landscape $l, portrait $p, square/unknown $q, layout $ctx->{layout} -> $slides slides");
-  # favorites / people: counted images; albums: asset count from Immich
-  return $ctx->{cb}->(($ctx->{fav} || $ctx->{person}) ? $l + $p + $q : $ctx->{count}, $slides);
+  # favorites / people / rating: counted images; albums: asset count from Immich
+  return $ctx->{cb}->(($ctx->{fav} || $ctx->{person} || $ctx->{rating}) ? $l + $p + $q : $ctx->{count}, $slides);
 }
 sub ImmichKiosk_Secs {
   my ($hash, $slides) = @_;
@@ -1209,7 +1226,7 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-set-apiKey"></a><code>apiKey &lt;key&gt;</code><br>
       Immich API key (Immich: Account Settings &rarr; API Keys). Required to read albums.
       Minimum permissions: <code>album.read</code> (album list) and <code>asset.read</code>
-      (image orientation for the layout calculation and image count of favorites and people).
+      (image orientation for the layout calculation and image count of favorites, people and star rating).
       Optional: <code>person.read</code>, only needed for people (virtualAlbums with @, excludePeople, get people).
       A separate key for this module is recommended, independent of the key used by immich-kiosk.
       No write permissions are needed: addToFavorites / removeFromFavorites, rating and clearRating are executed
@@ -1313,7 +1330,10 @@ sub ImmichKiosk_GetSecret {
       persons, <code>@a+@b</code> only images showing all of them together (kiosk require_all_people).
       People cannot be mixed with albums in one entry. Requires permission person.read for the module's key;
       immich-kiosk itself needs person.statistics for its own key.
-      Example: <code>Kids=@Hannah,@Toni KidsTogether=@Hannah+@Toni</code></li>
+      Example: <code>Kids=@Hannah,@Toni KidsTogether=@Hannah+@Toni</code><br>
+      Star rating: <code>rating:1</code> to <code>rating:5</code> shows all images with exactly this number of stars
+      (kiosk URL parameter rating), always up to date without an Immich album. Cannot be mixed with albums.
+      Example: <code>Allstars=rating:5</code></li>
     <li><a id="ImmichKiosk-attr-excludePeople"></a><code>excludePeople &lt;person&gt;,&lt;person&gt; ...</code><br>
       Images showing one of these persons are never shown (kiosk exclude_person), for albums and people alike.
       Names from <code>get people</code> (optionally prefixed with @, persons hidden in Immich included) or person IDs,
@@ -1360,8 +1380,8 @@ sub ImmichKiosk_GetSecret {
       invalid apiKey (HTTP 401), missing permission (HTTP 403), connection errors, wrong fullyPassword.
       Deleted again after the next successful request to the same source.</li>
     <li><code>album</code> - selected album</li>
-    <li><code>albumId</code> - Immich album ID(s) or kiosk keyword of the selected album</li>
-    <li><code>albumImages</code> - number of assets of the selected album; favorites / people: number of matching images;
+    <li><code>albumId</code> - Immich album ID(s), kiosk keyword or rating:&lt;n&gt; of the selected album</li>
+    <li><code>albumImages</code> - number of assets of the selected album; favorites / people / star rating: number of matching images;
       - for the kiosk keywords all, owned, shared</li>
     <li><code>albumSlides</code> - number of slides of the selected album according to attribute layout</li>
     <li><code>albumDuration</code> - time (HH:MM) to show all slides of the selected album once:
@@ -1431,7 +1451,7 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-set-apiKey"></a><code>apiKey &lt;key&gt;</code><br>
       Immich-API-Key (Immich: Kontoeinstellungen &rarr; API-Schl&uuml;ssel). Wird zum Einlesen der Alben ben&ouml;tigt.
       Mindestberechtigungen: <code>album.read</code> (Albumliste) und <code>asset.read</code>
-      (Bildausrichtung f&uuml;r die Layout-Berechnung und Bildanzahl der Favoriten und Personen).
+      (Bildausrichtung f&uuml;r die Layout-Berechnung und Bildanzahl der Favoriten, Personen und Sternebewertung).
       Optional: <code>person.read</code>, nur f&uuml;r Personen n&ouml;tig (virtualAlbums mit @, excludePeople, get people).
       Empfohlen ist ein eigener Key f&uuml;r das Modul, unabh&auml;ngig vom Key von immich-kiosk.
       Schreibrechte sind nicht n&ouml;tig: addToFavorites / removeFromFavorites, rating und clearRating f&uuml;hrt
@@ -1536,7 +1556,10 @@ sub ImmichKiosk_GetSecret {
       der Personen, <code>@a+@b</code> nur Bilder, auf denen alle zusammen zu sehen sind (Kiosk require_all_people).
       Personen und Alben lassen sich in einem Eintrag nicht mischen. Der Key des Moduls ben&ouml;tigt person.read,
       immich-kiosk braucht f&uuml;r seinen eigenen Key person.statistics.
-      Beispiel: <code>Kinder=@Hannah,@Toni KinderZusammen=@Hannah+@Toni</code></li>
+      Beispiel: <code>Kinder=@Hannah,@Toni KinderZusammen=@Hannah+@Toni</code><br>
+      Sternebewertung: <code>rating:1</code> bis <code>rating:5</code> zeigt alle Bilder mit genau dieser Anzahl Sterne
+      (Kiosk-URL-Parameter rating), immer aktuell und ohne Immich-Album. Nicht mit Alben kombinierbar.
+      Beispiel: <code>Allstars=rating:5</code></li>
     <li><a id="ImmichKiosk-attr-excludePeople"></a><code>excludePeople &lt;Person&gt;,&lt;Person&gt; ...</code><br>
       Bilder mit einer dieser Personen werden nie angezeigt (Kiosk exclude_person), bei Alben wie bei Personen.
       Namen aus <code>get people</code> (optional mit @ davor, auch in Immich ausgeblendete Personen) oder Personen-IDs,
@@ -1583,8 +1606,8 @@ sub ImmichKiosk_GetSecret {
       ung&uuml;ltiger apiKey (HTTP 401), fehlende Berechtigung (HTTP 403), Verbindungsfehler, falsches fullyPassword.
       Wird nach der n&auml;chsten erfolgreichen Anfrage an dieselbe Quelle wieder gel&ouml;scht.</li>
     <li><code>album</code> - gew&auml;hltes Album</li>
-    <li><code>albumId</code> - Immich-Album-ID(s) oder Kiosk-Schl&uuml;sselwort des gew&auml;hlten Albums</li>
-    <li><code>albumImages</code> - Bildanzahl des gew&auml;hlten Albums; Favoriten / Personen: Anzahl der passenden Bilder;
+    <li><code>albumId</code> - Immich-Album-ID(s), Kiosk-Schl&uuml;sselwort oder rating:&lt;n&gt; des gew&auml;hlten Albums</li>
+    <li><code>albumImages</code> - Bildanzahl des gew&auml;hlten Albums; Favoriten / Personen / Sternebewertung: Anzahl der passenden Bilder;
       - bei den Kiosk-Schl&uuml;sselw&ouml;rtern all, owned, shared</li>
     <li><code>albumSlides</code> - Anzahl Slides des gew&auml;hlten Albums gem&auml;&szlig; Attribut layout</li>
     <li><code>albumDuration</code> - Dauer (HH:MM), bis alle Slides des gew&auml;hlten Albums einmal gezeigt wurden:

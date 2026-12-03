@@ -1,3 +1,6 @@
+2026-12-03 0.7.1 virtualAlbums: star rating as virtual album, e.g. Allstars=rating:5 (rating:1 .. rating:5,
+                 exact number of stars, kiosk URL parameter rating); albumImages / albumSlides counted
+                 via Immich search (permission asset.read)
 2026-12-03 0.7.0 new set commands rating 1|2|3|4|5 (selection list) and clearRating (only with fullyUrl):
                  click the stars / clear button in the kiosk more-info overlay via Fully JavaScript
                  injection; immich-kiosk writes the rating to Immich with its own API key
