@@ -1,3 +1,6 @@
+2026-12-03 0.7.0 new set commands rating 1|2|3|4|5 (selection list) and clearRating (only with fullyUrl):
+                 click the stars / clear button in the kiosk more-info overlay via Fully JavaScript
+                 injection; immich-kiosk writes the rating to Immich with its own API key
 2026-12-02 0.6.9 people: persons hidden in Immich are now loaded; get people marks them (hidden),
                  excludePeople resolves them by name; peopleList / virtualAlbums stay without them
 2026-12-02 0.6.8 new attribute progressBarPosition (top|bottom), URL parameter progress_bar_position

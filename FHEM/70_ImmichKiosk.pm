@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.6.9";
+my $IK_VERSION = "0.7.0";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, incl. hidden)
@@ -36,6 +36,7 @@ my %IK_JS = (
   prevImage      => "document.querySelector('.navigation--prev-asset')?.click();",
   addToFavorites      => "document.querySelector('.more-info--like-asset:not(.is-liked):not([disabled])')?.click();",
   removeFromFavorites => "document.querySelector('.more-info--like-asset.is-liked:not([disabled])')?.click();",
+  clearRating         => "document.querySelector('.more-info--rating .clear-rating')?.click();",
 );
 # default webCmd without / with Fully control
 my $IK_WEBCMD      = "album";
@@ -180,6 +181,8 @@ sub ImmichKiosk_Set {
   my @usage = ("album:" . join(",", @{$hash->{helper}{order} // []}), "nextAlbum:noArg", "prevAlbum:noArg",
                "rotation:on,off", "reread:noArg", "apiKey", "kioskPassword", "fullyPassword");
   push(@usage, map { "$_:noArg" } sort keys %IK_JS) if (AttrVal($name, "fullyUrl", "") ne "");
+  # star rating 1..5 as selection list (only with Fully control)
+  push(@usage, "rating:1,2,3,4,5") if (AttrVal($name, "fullyUrl", "") ne "");
   # secrets are always settable, even if the device is disabled
   if ($cmd =~ /^(apiKey|kioskPassword|fullyPassword)$/) {
     my $val = join(" ", @args);
@@ -222,6 +225,15 @@ sub ImmichKiosk_Set {
   }
   if ($cmd eq "reread") {
     return ImmichKiosk_Reread($hash);
+  }
+  if ($cmd eq "rating") {
+    my $r = $args[0] // "";
+    return "usage: set $name rating 1|2|3|4|5" if ($r !~ /^[1-5]$/);
+    # star index in the kiosk DOM is 0-based, the rating sent to Immich is index+1
+    my $i = $r - 1;
+    readingsSingleUpdate($hash, "lastCommand", "rating $r", 1);
+    return ImmichKiosk_Fully($hash, "injectJavascript",
+      { code => "document.querySelector('.more-info--rating .rating-star-container[data-star-index=\"$i\"]')?.click();" });
   }
   if ($IK_JS{$cmd}) {
     readingsSingleUpdate($hash, "lastCommand", $cmd, 1);
@@ -1200,8 +1212,8 @@ sub ImmichKiosk_GetSecret {
       (image orientation for the layout calculation and image count of favorites and people).
       Optional: <code>person.read</code>, only needed for people (virtualAlbums with @, excludePeople, get people).
       A separate key for this module is recommended, independent of the key used by immich-kiosk.
-      No write permissions are needed: addToFavorites / removeFromFavorites are executed by immich-kiosk
-      with its own API key (kiosk config), not by this module.
+      No write permissions are needed: addToFavorites / removeFromFavorites, rating and clearRating are executed
+      by immich-kiosk with its own API key (kiosk config), not by this module.
       Stored in the FHEM KeyValueStore; without argument the value is deleted.</li>
     <li><a id="ImmichKiosk-set-kioskPassword"></a><code>kioskPassword &lt;pw&gt;</code><br>
       Only needed if immich-kiosk is protected with a password (<code>password</code> option in the
@@ -1216,6 +1228,18 @@ sub ImmichKiosk_GetSecret {
       Only with attribute fullyUrl: clicks the corresponding kiosk control via Fully JavaScript injection.
       addToFavorites / removeFromFavorites use the like button of the kiosk more-info overlay; the favorite is
       set in Immich by immich-kiosk with its own API key, which needs the corresponding permission.</li>
+    <li><a id="ImmichKiosk-set-rating"></a><a id="ImmichKiosk-set-clearRating"></a><code>rating 1|2|3|4|5</code>, <code>clearRating</code><br>
+      Only with attribute fullyUrl: sets the star rating (1 to 5 stars) of the current image or removes it,
+      by clicking the stars / the clear button in the kiosk more-info overlay via Fully JavaScript injection.
+      Like the favorite, the rating is written to Immich by immich-kiosk with its own API key
+      (permission <code>asset.update</code>).<br>
+      Requirements: kiosk option <code>more_info.show.rating</code> (default true), no kiosk offline mode.
+      To show only rated images, use the kiosk option <code>rating</code> (e.g. URL parameter
+      <code>rating=5</code> via urlParams); it only filters and does not set anything.<br>
+      Note: Immich additionally writes the rating to an XMP sidecar file (&lt;image&gt;.xmp) next to the
+      original. For an external library this requires write access to the library path, otherwise the
+      sidecar job fails (the rating is still stored in the Immich database).<br>
+      In split view the rating applies to the first image.</li>
   </ul><br>
   <a id="ImmichKiosk-get"></a>
   <b>Get</b>
@@ -1307,7 +1331,7 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-attr-fullyUrl"></a><code>fullyUrl &lt;url&gt;</code><br>
       Fully Kiosk Browser REST endpoint, e.g. <code>http://10.3.3.50:2323</code>.
       If set, the kiosk URL is stored as Fully start URL and loaded, and the commands nextImage, prevImage,
-      addToFavorites and removeFromFavorites become available.</li>
+      addToFavorites, removeFromFavorites, rating and clearRating become available.</li>
     <li><a id="ImmichKiosk-attr-logEntryPrefix"></a><code>logEntryPrefix none|modern|&lt;text&gt;</code><br>
       Prefix for the module's log entries. Default: none.<br>
       <code>none</code>: <code>immichkiosk: loading album Favoriten</code><br>
@@ -1350,7 +1374,7 @@ sub ImmichKiosk_GetSecret {
     <li><code>peopleList</code> - names of all named, not hidden persons from Immich (for virtualAlbums / excludePeople; hidden ones only via get people)</li>
     <li><code>url</code> - kiosk URL of the selected album, without password</li>
     <li><code>lastReread</code> - time of the last successful album reread</li>
-    <li><code>lastCommand</code> - last command sent to Fully (nextImage, prevImage, addToFavorites, removeFromFavorites)</li>
+    <li><code>lastCommand</code> - last command sent to Fully (nextImage, prevImage, addToFavorites, removeFromFavorites, rating &lt;n&gt;, clearRating)</li>
     <li><code>rotation</code> - on | off</li>
     <li><code>rotationAlbum</code> - album currently shown by the rotation</li>
     <li><code>rotationUntil</code> - time (HH:MM) of the next album change, - if off</li>
@@ -1410,8 +1434,8 @@ sub ImmichKiosk_GetSecret {
       (Bildausrichtung f&uuml;r die Layout-Berechnung und Bildanzahl der Favoriten und Personen).
       Optional: <code>person.read</code>, nur f&uuml;r Personen n&ouml;tig (virtualAlbums mit @, excludePeople, get people).
       Empfohlen ist ein eigener Key f&uuml;r das Modul, unabh&auml;ngig vom Key von immich-kiosk.
-      Schreibrechte sind nicht n&ouml;tig: addToFavorites / removeFromFavorites f&uuml;hrt immich-kiosk mit seinem
-      eigenen API-Key (Kiosk-Konfiguration) aus, nicht dieses Modul.
+      Schreibrechte sind nicht n&ouml;tig: addToFavorites / removeFromFavorites, rating und clearRating f&uuml;hrt
+      immich-kiosk mit seinem eigenen API-Key (Kiosk-Konfiguration) aus, nicht dieses Modul.
       Wird im FHEM-KeyValueStore gespeichert; ohne Argument wird der Wert gel&ouml;scht.</li>
     <li><a id="ImmichKiosk-set-kioskPassword"></a><code>kioskPassword &lt;pw&gt;</code><br>
       Nur n&ouml;tig, wenn immich-kiosk mit einem Passwort gesch&uuml;tzt ist (<code>password</code> Option in der
@@ -1426,6 +1450,18 @@ sub ImmichKiosk_GetSecret {
       Nur mit Attribut fullyUrl: klickt das jeweilige Bedienelement des Kiosk per Fully-JavaScript-Injection.
       addToFavorites / removeFromFavorites nutzen den Like-Button im More-Info-Overlay des Kiosk; den Favoriten
       setzt immich-kiosk mit seinem eigenen API-Key in Immich, der daf&uuml;r die entsprechende Berechtigung braucht.</li>
+    <li><a id="ImmichKiosk-set-rating"></a><a id="ImmichKiosk-set-clearRating"></a><code>rating 1|2|3|4|5</code>, <code>clearRating</code><br>
+      Nur mit Attribut fullyUrl: setzt die Sternebewertung (1 bis 5 Sterne) des aktuellen Bildes bzw. entfernt sie,
+      indem per Fully-JavaScript-Injection die Sterne bzw. der L&ouml;schen-Button im More-Info-Overlay des Kiosk
+      geklickt werden. Wie beim Favoriten schreibt immich-kiosk die Bewertung mit seinem eigenen API-Key in Immich
+      (Berechtigung <code>asset.update</code>).<br>
+      Voraussetzungen: Kiosk-Option <code>more_info.show.rating</code> (Standard true), kein Kiosk-Offline-Mode.
+      Um nur bewertete Bilder anzuzeigen, dient die Kiosk-Option <code>rating</code> (z.B. URL-Parameter
+      <code>rating=5</code> &uuml;ber urlParams); sie filtert nur und setzt nichts.<br>
+      Hinweis: Immich schreibt die Bewertung zus&auml;tzlich in eine XMP-Sidecar-Datei (&lt;Bild&gt;.xmp) neben das
+      Original. Bei einer externen Bibliothek braucht das Schreibzugriff auf den Bibliothekspfad, sonst schl&auml;gt
+      der Sidecar-Job fehl (die Bewertung steht trotzdem in der Immich-Datenbank).<br>
+      In der Split-View gilt die Bewertung f&uuml;r das erste Bild.</li>
   </ul><br>
   <a id="ImmichKiosk-get"></a>
   <b>Get</b>
@@ -1518,7 +1554,7 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-attr-fullyUrl"></a><code>fullyUrl &lt;url&gt;</code><br>
       REST-Endpunkt des Fully Kiosk Browser, z.B. <code>http://10.3.3.50:2323</code>.
       Wenn gesetzt, wird die Kiosk-URL als Fully-Start-URL gespeichert und geladen, und die Befehle nextImage, prevImage,
-      addToFavorites und removeFromFavorites stehen zur Verf&uuml;gung.</li>
+      addToFavorites, removeFromFavorites, rating und clearRating stehen zur Verf&uuml;gung.</li>
     <li><a id="ImmichKiosk-attr-logEntryPrefix"></a><code>logEntryPrefix none|modern|&lt;Text&gt;</code><br>
       Pr&auml;fix f&uuml;r die Logeintr&auml;ge des Moduls. Standard: none.<br>
       <code>none</code>: <code>immichkiosk: loading album Favoriten</code><br>
@@ -1561,7 +1597,7 @@ sub ImmichKiosk_GetSecret {
     <li><code>peopleList</code> - Namen aller benannten, nicht ausgeblendeten Personen aus Immich (f&uuml;r virtualAlbums / excludePeople; ausgeblendete nur &uuml;ber get people)</li>
     <li><code>url</code> - Kiosk-URL des gew&auml;hlten Albums, ohne Passwort</li>
     <li><code>lastReread</code> - Zeitpunkt des letzten erfolgreichen Einlesens</li>
-    <li><code>lastCommand</code> - letzter an Fully gesendeter Befehl (nextImage, prevImage, addToFavorites, removeFromFavorites)</li>
+    <li><code>lastCommand</code> - letzter an Fully gesendeter Befehl (nextImage, prevImage, addToFavorites, removeFromFavorites, rating &lt;n&gt;, clearRating)</li>
     <li><code>rotation</code> - on | off</li>
     <li><code>rotationAlbum</code> - von der Rotation aktuell gezeigtes Album</li>
     <li><code>rotationUntil</code> - Uhrzeit (HH:MM) des n&auml;chsten Albumwechsels, - wenn aus</li>
