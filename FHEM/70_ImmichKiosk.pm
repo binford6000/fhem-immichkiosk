@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.7.2";
+my $IK_VERSION = "0.7.3";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, incl. hidden)
@@ -1181,15 +1181,17 @@ sub ImmichKiosk_GetSecret {
 1;
 =pod
 =item device
-=item summary controls immich-kiosk album selection and rotation via URL parameters
-=item summary_DE steuert Albumauswahl und Rotation von immich-kiosk per URL-Parameter
+=item summary remote control for immich-kiosk photo frames from FHEM
+=item summary_DE Fernsteuerung von immich-kiosk-Bilderrahmen aus FHEM
 =begin html
 
 <a id="ImmichKiosk"></a>
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
 <h3>&#x1F5BC;&#xFE0F; Immich Kiosk Control</h3>
 <ul>
-  <u><b>ImmichKiosk - controls album selection and rotation of immich-kiosk</b></u><br>
+  <u><b>ImmichKiosk &ndash; remote control for immich-kiosk photo frames from FHEM</b></u><br>
+  Controls immich-kiosk: albums, people, favorites and star rating, automatic rotation, image navigation and
+  rating via Fully Kiosk Browser<br><br>
   The module 70_ImmichKiosk.pm controls an <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a> slideshow.
   Albums are read from the Immich API; the selected album is passed to immich-kiosk as URL parameter,
   so the kiosk configuration file is never modified. Optionally the URL is sent to a
@@ -1421,7 +1423,9 @@ sub ImmichKiosk_GetSecret {
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
 <h3>&#x1F5BC;&#xFE0F; Immich Kiosk Steuerung</h3>
 <ul>
-  <u><b>ImmichKiosk - Steuert Albumauswahl und Rotation von immich-kiosk</b></u><br>
+  <u><b>ImmichKiosk &ndash; Fernsteuerung f&uuml;r immich-kiosk-Bilderrahmen aus FHEM</b></u><br>
+  Steuert immich-kiosk: Alben, Personen, Favoriten und Sternebewertung, automatische Rotation, Bildsteuerung und
+  Bewertung &uuml;ber Fully Kiosk Browser<br><br>
   Das Modul 70_ImmichKiosk.pm steuert eine <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a>-Diashow.
   Die Alben werden &uuml;ber die Immich-API gelesen; das gew&auml;hlte Album wird immich-kiosk als URL-Parameter
   &uuml;bergeben, die Konfigurationsdatei des Kiosk wird nie ver&auml;ndert. Optional wird die URL per REST-API

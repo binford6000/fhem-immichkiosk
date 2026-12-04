@@ -1,3 +1,4 @@
+2026-12-04 0.7.3 commandref: new module title and subtitle, summary updated
 2026-12-04 0.7.2 commandref: separator described for every list attribute; emoji moved into the heading
 2026-12-03 0.7.1 virtualAlbums: star rating as virtual album, e.g. Allstars=rating:5 (rating:1 .. rating:5,
                  exact number of stars, kiosk URL parameter rating); albumImages / albumSlides counted
