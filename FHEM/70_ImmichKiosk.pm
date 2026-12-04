@@ -1,4 +1,4 @@
-# $Id: 70_ImmichKiosk.pm 38 2026-12-03 17:16:22Z binford6000 $
+# $Id: 70_ImmichKiosk.pm 39 2026-12-04 06:33:19Z binford6000 $
 ##############################################################################
 # 70_ImmichKiosk.pm
 # Controls immich-kiosk (https://github.com/damongolding/immich-kiosk) from FHEM
