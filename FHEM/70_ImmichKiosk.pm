@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.7.1";
+my $IK_VERSION = "0.7.2";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, incl. hidden)
@@ -1187,9 +1187,9 @@ sub ImmichKiosk_GetSecret {
 
 <a id="ImmichKiosk"></a>
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
-<h3>Immich Kiosk Control</h3>
+<h3>&#x1F5BC;&#xFE0F; Immich Kiosk Control</h3>
 <ul>
-  <u><b>&#x1F5BC;&#xFE0F; ImmichKiosk - controls album selection and rotation of immich-kiosk</b></u><br>
+  <u><b>ImmichKiosk - controls album selection and rotation of immich-kiosk</b></u><br>
   The module 70_ImmichKiosk.pm controls an <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a> slideshow.
   Albums are read from the Immich API; the selected album is passed to immich-kiosk as URL parameter,
   so the kiosk configuration file is never modified. Optionally the URL is sent to a
@@ -1311,7 +1311,8 @@ sub ImmichKiosk_GetSecret {
       Passed as URL parameter transition. Unset: no URL parameter (kiosk config applies, kiosk default: none).
       The duration of a transition can be set via urlParams, e.g. <code>fade_transition_duration=2</code>.</li>
     <li><a id="ImmichKiosk-attr-rotationExclude"></a><code>rotationExclude &lt;album&gt; ...</code><br>
-      Albums skipped by rotation, separated by comma or whitespace.</li>
+      Albums skipped by rotation.<br>
+      Separator: comma or whitespace.</li>
     <li><a id="ImmichKiosk-attr-rotationMax"></a><code>rotationMax &lt;seconds&gt;</code><br>
       Maximum display time per album. 0 or unset: unlimited.</li>
     <li><a id="ImmichKiosk-attr-rotationRetry"></a><code>rotationRetry &lt;seconds&gt;</code><br>
@@ -1319,9 +1320,11 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-attr-progressInterval"></a><code>progressInterval &lt;seconds&gt;</code><br>
       Update interval of rotationProgress. 0 = off. Default: 300.</li>
     <li><a id="ImmichKiosk-attr-albumOrder"></a><code>albumOrder &lt;album&gt; ...</code><br>
-      Albums listed first in this order, the rest follows alphabetically.</li>
+      Albums listed first in this order, the rest follows alphabetically.<br>
+      Separator: comma or whitespace.</li>
     <li><a id="ImmichKiosk-attr-albumExclude"></a><code>albumExclude &lt;album&gt; ...</code><br>
-      Albums hidden completely.</li>
+      Albums hidden completely.<br>
+      Separator: comma or whitespace.</li>
     <li><a id="ImmichKiosk-attr-virtualAlbums"></a><code>virtualAlbums &lt;name&gt;=&lt;album&gt;,&lt;album&gt; ...</code><br>
       Combines albums into one entry. Members are album names (prefix match, e.g. Istanbul matches
       Istanbul-2026) or album IDs. A single kiosk keyword (all, owned, shared, favorites) is also possible.
@@ -1333,21 +1336,25 @@ sub ImmichKiosk_GetSecret {
       Example: <code>Kids=@Hannah,@Toni KidsTogether=@Hannah+@Toni</code><br>
       Star rating: <code>rating:1</code> to <code>rating:5</code> shows all images with exactly this number of stars
       (kiosk URL parameter rating), always up to date without an Immich album. Cannot be mixed with albums.
-      Example: <code>Allstars=rating:5</code></li>
+      Example: <code>Allstars=rating:5</code><br>
+      Separator: entries by whitespace, members within an entry by comma (people: comma or +);
+      no whitespace inside an entry.</li>
     <li><a id="ImmichKiosk-attr-excludePeople"></a><code>excludePeople &lt;person&gt;,&lt;person&gt; ...</code><br>
       Images showing one of these persons are never shown (kiosk exclude_person), for albums and people alike.
-      Names from <code>get people</code> (optionally prefixed with @, persons hidden in Immich included) or person IDs,
-      separated by comma or whitespace.
-      albumImages / albumSlides do not take this into account.</li>
+      Names from <code>get people</code> (optionally prefixed with @, persons hidden in Immich included) or person IDs.
+      albumImages / albumSlides do not take this into account.<br>
+      Separator: comma or whitespace.</li>
     <li><a id="ImmichKiosk-attr-albumLabels"></a><code>albumLabels &lt;album&gt;=&lt;label&gt;,&lt;album&gt;=&lt;label&gt; ...</code><br>
       Own labels (readings albumLabel / albumLabelList), mainly for virtual albums, which otherwise use their name.
-      Also overrides the Immich name of real albums. Separated by comma or newline.
-      Example: <code>Favoriten=&#x1FA75; Favoriten,Porsche-Museum=&#x1F3CE;&#xFE0F; Porsche Museum</code></li>
+      Also overrides the Immich name of real albums.
+      Example: <code>Favoriten=&#x1FA75; Favoriten,Porsche-Museum=&#x1F3CE;&#xFE0F; Porsche Museum</code><br>
+      Separator: comma or newline; labels may contain spaces, but no comma.</li>
     <li><a id="ImmichKiosk-attr-albumRefreshInterval"></a><code>albumRefreshInterval &lt;seconds&gt;</code><br>
       Periodic reread of the album list. 0 = off. Default: 86400 (once a day).
       Every rotation step rereads anyway.</li>
     <li><a id="ImmichKiosk-attr-urlParams"></a><code>urlParams &lt;params&gt;</code><br>
-      Additional static URL parameters, e.g. <code>image_fit=cover&amp;transition=fade</code></li>
+      Additional static URL parameters, e.g. <code>image_fit=cover&amp;transition=fade</code><br>
+      Separator: &amp; (as in a URL).</li>
     <li><a id="ImmichKiosk-attr-fullyUrl"></a><code>fullyUrl &lt;url&gt;</code><br>
       Fully Kiosk Browser REST endpoint, e.g. <code>http://10.3.3.50:2323</code>.
       If set, the kiosk URL is stored as Fully start URL and loaded, and the commands nextImage, prevImage,
@@ -1412,9 +1419,9 @@ sub ImmichKiosk_GetSecret {
 
 <a id="ImmichKiosk"></a>
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
-<h3>Immich Kiosk Steuerung</h3>
+<h3>&#x1F5BC;&#xFE0F; Immich Kiosk Steuerung</h3>
 <ul>
-  <u><b>&#x1F5BC;&#xFE0F; ImmichKiosk - Steuert Albumauswahl und Rotation von immich-kiosk</b></u><br>
+  <u><b>ImmichKiosk - Steuert Albumauswahl und Rotation von immich-kiosk</b></u><br>
   Das Modul 70_ImmichKiosk.pm steuert eine <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a>-Diashow.
   Die Alben werden &uuml;ber die Immich-API gelesen; das gew&auml;hlte Album wird immich-kiosk als URL-Parameter
   &uuml;bergeben, die Konfigurationsdatei des Kiosk wird nie ver&auml;ndert. Optional wird die URL per REST-API
@@ -1536,7 +1543,8 @@ sub ImmichKiosk_GetSecret {
       Wird als URL-Parameter transition &uuml;bergeben. Nicht gesetzt: kein URL-Parameter (es gilt die Kiosk-Konfiguration,
       Kiosk-Standard: none). Die Dauer eines &Uuml;bergangs l&auml;sst sich per urlParams setzen, z.B. <code>fade_transition_duration=2</code>.</li>
     <li><a id="ImmichKiosk-attr-rotationExclude"></a><code>rotationExclude &lt;Album&gt; ...</code><br>
-      Alben, die die Rotation &uuml;berspringt, getrennt durch Komma oder Leerzeichen.</li>
+      Alben, die die Rotation &uuml;berspringt.<br>
+      Trennzeichen: Komma oder Leerzeichen.</li>
     <li><a id="ImmichKiosk-attr-rotationMax"></a><code>rotationMax &lt;Sekunden&gt;</code><br>
       Maximale Anzeigedauer pro Album. 0 oder nicht gesetzt: unbegrenzt.</li>
     <li><a id="ImmichKiosk-attr-rotationRetry"></a><code>rotationRetry &lt;Sekunden&gt;</code><br>
@@ -1544,9 +1552,11 @@ sub ImmichKiosk_GetSecret {
     <li><a id="ImmichKiosk-attr-progressInterval"></a><code>progressInterval &lt;Sekunden&gt;</code><br>
       Aktualisierungsintervall von rotationProgress. 0 = aus. Standard: 300.</li>
     <li><a id="ImmichKiosk-attr-albumOrder"></a><code>albumOrder &lt;Album&gt; ...</code><br>
-      Alben, die in dieser Reihenfolge vorn stehen; der Rest folgt alphabetisch.</li>
+      Alben, die in dieser Reihenfolge vorn stehen; der Rest folgt alphabetisch.<br>
+      Trennzeichen: Komma oder Leerzeichen.</li>
     <li><a id="ImmichKiosk-attr-albumExclude"></a><code>albumExclude &lt;Album&gt; ...</code><br>
-      Alben, die komplett ausgeblendet werden.</li>
+      Alben, die komplett ausgeblendet werden.<br>
+      Trennzeichen: Komma oder Leerzeichen.</li>
     <li><a id="ImmichKiosk-attr-virtualAlbums"></a><code>virtualAlbums &lt;Name&gt;=&lt;Album&gt;,&lt;Album&gt; ...</code><br>
       Fasst Alben zu einem Eintrag zusammen. Mitglieder sind Albumnamen (Pr&auml;fix-Match, z.B. Istanbul trifft
       Istanbul-2026) oder Album-IDs. Ein einzelnes Kiosk-Schl&uuml;sselwort (all, owned, shared, favorites) ist
@@ -1559,21 +1569,25 @@ sub ImmichKiosk_GetSecret {
       Beispiel: <code>Kinder=@Hannah,@Toni KinderZusammen=@Hannah+@Toni</code><br>
       Sternebewertung: <code>rating:1</code> bis <code>rating:5</code> zeigt alle Bilder mit genau dieser Anzahl Sterne
       (Kiosk-URL-Parameter rating), immer aktuell und ohne Immich-Album. Nicht mit Alben kombinierbar.
-      Beispiel: <code>Allstars=rating:5</code></li>
+      Beispiel: <code>Allstars=rating:5</code><br>
+      Trennzeichen: Eintr&auml;ge durch Leerzeichen, Mitglieder eines Eintrags durch Komma (Personen: Komma oder +);
+      innerhalb eines Eintrags keine Leerzeichen.</li>
     <li><a id="ImmichKiosk-attr-excludePeople"></a><code>excludePeople &lt;Person&gt;,&lt;Person&gt; ...</code><br>
       Bilder mit einer dieser Personen werden nie angezeigt (Kiosk exclude_person), bei Alben wie bei Personen.
-      Namen aus <code>get people</code> (optional mit @ davor, auch in Immich ausgeblendete Personen) oder Personen-IDs,
-      getrennt durch Komma oder Leerzeichen.
-      albumImages / albumSlides ber&uuml;cksichtigen das nicht.</li>
+      Namen aus <code>get people</code> (optional mit @ davor, auch in Immich ausgeblendete Personen) oder Personen-IDs.
+      albumImages / albumSlides ber&uuml;cksichtigen das nicht.<br>
+      Trennzeichen: Komma oder Leerzeichen.</li>
     <li><a id="ImmichKiosk-attr-albumLabels"></a><code>albumLabels &lt;Album&gt;=&lt;Label&gt;,&lt;Album&gt;=&lt;Label&gt; ...</code><br>
       Eigene Labels (Readings albumLabel / albumLabelList), vor allem f&uuml;r virtuelle Alben, die sonst ihren Namen nutzen.
-      &Uuml;bersteuert auch den Immich-Namen echter Alben. Getrennt durch Komma oder Zeilenumbruch.
-      Beispiel: <code>Favoriten=&#x1FA75; Favoriten,Porsche-Museum=&#x1F3CE;&#xFE0F; Porsche Museum</code></li>
+      &Uuml;bersteuert auch den Immich-Namen echter Alben.
+      Beispiel: <code>Favoriten=&#x1FA75; Favoriten,Porsche-Museum=&#x1F3CE;&#xFE0F; Porsche Museum</code><br>
+      Trennzeichen: Komma oder Zeilenumbruch; Labels d&uuml;rfen Leerzeichen enthalten, aber kein Komma.</li>
     <li><a id="ImmichKiosk-attr-albumRefreshInterval"></a><code>albumRefreshInterval &lt;Sekunden&gt;</code><br>
       Periodisches Neueinlesen der Albumliste. 0 = aus. Standard: 86400 (einmal t&auml;glich).
       Jeder Rotationsschritt liest ohnehin neu ein.</li>
     <li><a id="ImmichKiosk-attr-urlParams"></a><code>urlParams &lt;Parameter&gt;</code><br>
-      Zus&auml;tzliche feste URL-Parameter, z.B. <code>image_fit=cover&amp;transition=fade</code></li>
+      Zus&auml;tzliche feste URL-Parameter, z.B. <code>image_fit=cover&amp;transition=fade</code><br>
+      Trennzeichen: &amp; (wie in einer URL).</li>
     <li><a id="ImmichKiosk-attr-fullyUrl"></a><code>fullyUrl &lt;url&gt;</code><br>
       REST-Endpunkt des Fully Kiosk Browser, z.B. <code>http://10.3.3.50:2323</code>.
       Wenn gesetzt, wird die Kiosk-URL als Fully-Start-URL gespeichert und geladen, und die Befehle nextImage, prevImage,
