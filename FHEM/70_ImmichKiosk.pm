@@ -25,12 +25,14 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.7.4";
+my $IK_VERSION = "0.8.0";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, incl. hidden)
 my %IK_PEOPLE;
 my %IK_SPECIAL = map { $_ => 1 } qw(all owned shared favorites);
+# commands not available while the kiosk offline mode is active
+my %IK_ONLINE_ONLY = map { $_ => 1 } qw(album nextAlbum prevAlbum addToFavorites removeFromFavorites rating clearRating);
 my %IK_JS = (
   nextImage      => "document.querySelector('.navigation--next-asset')?.click();",
   prevImage      => "document.querySelector('.navigation--prev-asset')?.click();",
@@ -55,7 +57,7 @@ sub ImmichKiosk_Initialize {
   $hash->{AttrList} = "disable:0,1 imageDuration imageBuffer layout:single,portrait,landscape,splitview,splitview-landscape splitviewSource:same,random showProgressBar:0,1 progressBarPosition:top,bottom transition:none,fade,cross-fade,slide-up,slide-right,slide-down,slide-left,slide-random,push-up,push-right,push-down,push-left,push-random "
                     . "rotationExclude:textField-long rotationMax rotationRetry progressInterval "
                     . "albumOrder:textField-long albumExclude:textField-long virtualAlbums:textField-long albumLabels:textField-long excludePeople:textField-long "
-                    . "albumRefreshInterval urlParams fullyUrl logEntryPrefix " . $readingFnAttributes;
+                    . "albumRefreshInterval urlParams fullyUrl offlineAlbum logEntryPrefix " . $readingFnAttributes;
   # reload: VERSION of existing devices is otherwise only set in define
   $_->{VERSION} = $IK_VERSION for (grep { ($_->{TYPE} // "") eq "ImmichKiosk" } values %defs);
   return;
@@ -124,7 +126,7 @@ sub ImmichKiosk_Startup {
   return if (IsDisabled($name));
   Log3($name, 4, ImmichKiosk_LogPrefix($name) . "startup, rotation " . ReadingsVal($name, "rotation", "off"));
   # leave state "disabled" after the attribute was removed
-  readingsSingleUpdate($hash, "state", ReadingsVal($name, "album", "defined"), 1)
+  readingsSingleUpdate($hash, "state", ImmichKiosk_IsOffline($name) ? "offline" : ReadingsVal($name, "album", "defined"), 1)
     if (ReadingsVal($name, "state", "") eq "disabled");
   # obsolete readings: rotationSlides (0.5.0, identical to albumSlides), albumPictures (0.5.4, now albumImages)
   for my $r (qw(rotationSlides albumPictures)) {
@@ -179,7 +181,7 @@ sub ImmichKiosk_Set {
     if ($cmd ne "?");
   ImmichKiosk_LoadAlbums($hash);
   my @usage = ("album:" . join(",", @{$hash->{helper}{order} // []}), "nextAlbum:noArg", "prevAlbum:noArg",
-               "rotation:on,off", "reread:noArg", "apiKey", "kioskPassword", "fullyPassword");
+               "rotation:on,off", "offlineMode:on,off", "reread:noArg", "apiKey", "kioskPassword", "fullyPassword");
   push(@usage, map { "$_:noArg" } sort keys %IK_JS) if (AttrVal($name, "fullyUrl", "") ne "");
   # star rating 1..5 as selection list (only with Fully control)
   push(@usage, "rating:1,2,3,4,5") if (AttrVal($name, "fullyUrl", "") ne "");
@@ -195,6 +197,14 @@ sub ImmichKiosk_Set {
   return "Unknown argument $cmd, choose one of " . join(" ", @usage) if (!$known);
   return "$name is disabled" if (IsDisabled($name) && !($cmd eq "rotation" && ($args[0] // "") eq "off"));
   my $noAlbums = "no albums loaded - check apiKey and reading lastError, then: set $name reread";
+  # offline mode: album selection, rotation start and Immich write actions are not possible
+  if (ImmichKiosk_IsOffline($name) && ($IK_ONLINE_ONLY{$cmd} || ($cmd eq "rotation" && ($args[0] // "") eq "on"))) {
+    return "offline mode is active - $cmd is not available, first: set $name offlineMode off";
+  }
+  if ($cmd eq "offlineMode") {
+    return "usage: set $name offlineMode on|off" if (!@args || $args[0] !~ /^(on|off)$/);
+    return ImmichKiosk_Offline($hash, $args[0]);
+  }
   if ($cmd eq "album") {
     return "usage: set $name album <name>" if (!@args);
     return $noAlbums if (!%{$hash->{helper}{albums} // {}});
@@ -220,6 +230,8 @@ sub ImmichKiosk_Set {
   }
   if ($cmd eq "rotation") {
     return "usage: set $name rotation on|off" if (!@args || $args[0] !~ /^(on|off)$/);
+    # explicit rotation off: do not resume it after offline mode
+    readingsDelete($hash, ".offlineRotation") if ($args[0] eq "off");
     ImmichKiosk_Rotate($hash, $args[0] eq "on" ? "start" : "stop");
     return;
   }
@@ -278,6 +290,11 @@ sub ImmichKiosk_Attr {
     elsif ($attr eq "fullyUrl") {
       return "$attr must start with http:// or https://" if ($val !~ m{^https?://});
     }
+    elsif ($attr eq "offlineAlbum" && $init_done && %{$hash->{helper}{albums} // {}}) {
+      # only checked with a loaded album list (not while fhem.cfg is read)
+      my (undef, $err) = ImmichKiosk_ResolveAlbum($hash, $val);
+      return "$attr: $err" if ($err);
+    }
     elsif ($attr eq "albumLabels") {
       for my $def (split(/\s*[,\n]\s*/, $val)) {
         return "invalid entry '$def', expected <album>=<label>,<album>=<label>,..." if ($def !~ /^[^=]+=.+$/);
@@ -304,7 +321,7 @@ sub ImmichKiosk_Attr {
     CommandAttr(undef, "$name webCmd $IK_WEBCMD") if ($cmd eq "del" && $wc eq $IK_WEBCMD_FULL);
   }
   # list-relevant attributes: rebuild with the new value (it is applied after this function returns)
-  if ($attr =~ /^(excludePeople|imageDuration|layout|splitviewSource|showProgressBar|progressBarPosition|transition|urlParams)$/ && $init_done) {
+  if ($attr =~ /^(excludePeople|imageDuration|layout|splitviewSource|showProgressBar|progressBarPosition|transition|urlParams|offlineAlbum)$/ && $init_done) {
     # URL-relevant attribute: new URL for the current album (also recalculates albumSlides / albumDuration)
     RemoveInternalTimer($hash, "ImmichKiosk_ReloadCurrent");
     InternalTimer(gettimeofday() + 1, "ImmichKiosk_ReloadCurrent", $hash);
@@ -606,7 +623,7 @@ sub ImmichKiosk_SelectAlbum {
   readingsBulkUpdate($hash, "albumId", join(",", @{$e->{ids}}));
   readingsBulkUpdate($hash, "albumLabel", ImmichKiosk_Label($e, $album));
   readingsBulkUpdate($hash, "url", ImmichKiosk_BuildUrl($hash, $e, 0));
-  readingsBulkUpdate($hash, "state", $album);
+  readingsBulkUpdate($hash, "state", ImmichKiosk_IsOffline($name) ? "offline" : $album);
   readingsEndUpdate($hash, 1);
   Log3($name, 3, ImmichKiosk_LogPrefix($name) . "loading album $album");
   if ($stats) {
@@ -620,9 +637,13 @@ sub ImmichKiosk_SelectAlbum {
 sub ImmichKiosk_BuildUrl {
   my ($hash, $e, $withSecret) = @_;
   my $name = $hash->{NAME};
+  my $offline = ImmichKiosk_IsOffline($name);
+  # offline mode: album of attribute offlineAlbum (only used by kiosk for downloading the offline assets)
+  $e = ImmichKiosk_OfflineEntry($hash) if ($offline);
   # person:<id> -> person=<id>, rating:<n> -> rating=<n>, otherwise album=<id or keyword>
   my @p = map { /^person:(.+)$/ ? "person=" . ImmichKiosk_UrlEnc($1) : /^rating:([1-5])$/ ? "rating=$1" : "album=" . ImmichKiosk_UrlEnc($_) } @{$e->{ids}};
   push(@p, "require_all_people=true") if ($e->{peopleAll});
+  push(@p, "use_offline_mode=true") if ($offline);
   push(@p, map { "exclude_person=" . ImmichKiosk_UrlEnc($_) } ImmichKiosk_ExcludeIds($hash));
   my $dur = AttrVal($name, "imageDuration", "");
   push(@p, "duration=$dur") if ($dur ne "");
@@ -667,6 +688,8 @@ sub ImmichKiosk_ExcludeIds {
 }
 sub ImmichKiosk_ReloadCurrent {
   my ($hash) = @_;
+  # offline mode: only the offline URL is relevant
+  return ImmichKiosk_OfflineSend($hash) if (ImmichKiosk_IsOffline($hash->{NAME}));
   my $album = ReadingsVal($hash->{NAME}, "album", "");
   ImmichKiosk_SelectAlbum($hash, $album, 1) if ($album ne "" && $hash->{helper}{albums}{$album});
   return;
@@ -678,6 +701,69 @@ sub ImmichKiosk_SendUrl {
   # store as start URL (survives tablet restarts), then load it
   return ImmichKiosk_Fully($hash, "setStringSetting", { key => "startURL", value => $url },
     sub { ImmichKiosk_Fully($hash, "loadStartURL", {}) });
+}
+##############################################################################
+# Offline mode (immich-kiosk offline_mode, URL parameter use_offline_mode)
+##############################################################################
+sub ImmichKiosk_IsOffline {
+  my ($name) = @_;
+  return ReadingsVal($name, "offlineMode", "off") eq "on" ? 1 : 0;
+}
+sub ImmichKiosk_OfflineEntry {
+  # album entry for the offline URL; without attribute offlineAlbum: no album parameter (kiosk config applies)
+  my ($hash, $errRef) = @_;
+  my $oa = AttrVal($hash->{NAME}, "offlineAlbum", "");
+  return { ids => [] } if ($oa eq "");
+  ImmichKiosk_LoadAlbums($hash);
+  my ($album, $err) = ImmichKiosk_ResolveAlbum($hash, $oa);
+  if ($err || !$hash->{helper}{albums}{$album}) {
+    $$errRef = "offlineAlbum: " . ($err // "unknown album '$oa'") if ($errRef);
+    return { ids => [] };
+  }
+  return $hash->{helper}{albums}{$album};
+}
+sub ImmichKiosk_Offline {
+  my ($hash, $mode) = @_;
+  my $name = $hash->{NAME};
+  # already in the requested mode: nothing to do (no tablet reload, safe for automations)
+  return if (ImmichKiosk_IsOffline($name) == ($mode eq "on" ? 1 : 0));
+  if ($mode eq "on") {
+    # check offlineAlbum before changing anything
+    my $err;
+    ImmichKiosk_OfflineEntry($hash, \$err);
+    return $err if ($err);
+    # rotation would replace the offline URL: stop it and remember it for offline off
+    if (ReadingsVal($name, "rotation", "off") eq "on") {
+      ImmichKiosk_Rotate($hash, "stop");
+      readingsSingleUpdate($hash, ".offlineRotation", 1, 0);
+    }
+    readingsSingleUpdate($hash, "offlineMode", "on", 1);
+    Log3($name, 3, ImmichKiosk_LogPrefix($name) . "offline mode on");
+    return ImmichKiosk_OfflineSend($hash);
+  }
+  my $resume     = ReadingsNum($name, ".offlineRotation", 0);
+  readingsDelete($hash, ".offlineRotation");
+  readingsSingleUpdate($hash, "offlineMode", "off", 1);
+  Log3($name, 3, ImmichKiosk_LogPrefix($name) . "offline mode off" . ($resume ? ", resuming rotation" : ""));
+  my $album = ReadingsVal($name, "album", "");
+  my $known = $album ne "" && $hash->{helper}{albums}{$album};
+  # back to the last album (online URL); a remembered rotation continues with it
+  my $ret = $known ? ImmichKiosk_SelectAlbum($hash, $album, 1) : undef;
+  readingsSingleUpdate($hash, "state", "ready", 1) if (!$known);
+  ImmichKiosk_Rotate($hash, "start") if ($resume);
+  return $ret;
+}
+sub ImmichKiosk_OfflineSend {
+  my ($hash) = @_;
+  my $name = $hash->{NAME};
+  my $err;
+  ImmichKiosk_OfflineEntry($hash, \$err);
+  Log3($name, 3, ImmichKiosk_LogPrefix($name) . "$err - offline URL without album") if ($err);
+  readingsBeginUpdate($hash);
+  readingsBulkUpdate($hash, "url", ImmichKiosk_BuildUrl($hash, undef, 0));
+  readingsBulkUpdate($hash, "state", "offline");
+  readingsEndUpdate($hash, 1);
+  return ImmichKiosk_SendUrl($hash, undef);
 }
 ##############################################################################
 # Rotation: start | stop | next | prev | resume
@@ -1189,8 +1275,8 @@ sub ImmichKiosk_GetSecret {
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
 <h3>&#x1F5BC;&#xFE0F; ImmichKiosk &ndash; remote control for immich-kiosk photo frames from FHEM</h3>
 <ul>
-  <u><b>Controls immich-kiosk: albums, people, favorites and star rating, automatic rotation, image navigation and
-  rating via Fully Kiosk Browser</b></u><br>
+  <u><b>Controls immich-kiosk: albums, people, favorites and star rating, automatic rotation, offline mode, image
+  navigation and rating via Fully Kiosk Browser</b></u><br>
   The module 70_ImmichKiosk.pm controls an <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a> slideshow.
   Albums are read from the Immich API; the selected album is passed to immich-kiosk as URL parameter,
   so the kiosk configuration file is never modified. Optionally the URL is sent to a
@@ -1258,6 +1344,32 @@ sub ImmichKiosk_GetSecret {
       original. For an external library this requires write access to the library path, otherwise the
       sidecar job fails (the rating is still stored in the Immich database).<br>
       In split view the rating applies to the first image.</li>
+    <li><a id="ImmichKiosk-set-offlineMode"></a><code>offlineMode on|off</code><br>
+      Switches the display to the
+      <a href="https://docs.immichkiosk.app/configuration/offline-mode/">immich-kiosk offline mode</a>:
+      immich-kiosk shows images it has downloaded before, Immich does not need to be reachable for that.
+      <code>on</code> adds the URL parameter <code>use_offline_mode=true</code> and, with attribute offlineAlbum,
+      the parameter(s) of that album; without offlineAlbum no album parameter is sent (kiosk config applies).
+      A running rotation is stopped and resumed by <code>off</code> (unless it was switched off in the meantime).
+      <code>off</code> loads the last album again (online URL).
+      Setting the mode that is already active does nothing (no reload of the display).<br>
+      While offline: state is <code>offline</code>; album, nextAlbum, prevAlbum, rotation on, addToFavorites,
+      removeFromFavorites, rating and clearRating return an error (immich-kiosk has no like/hide buttons in
+      offline mode); nextImage / prevImage work.<br>
+      Requirements on the kiosk side:
+      <ul>
+        <li>config.yaml: <code>offline_mode: enabled: true</code>, optional <code>number_of_assets</code> (default 100),
+          <code>max_size</code>, <code>parallel_downloads</code>, <code>expiration_hours</code> (default 0 = never)</li>
+        <li>Docker volume for the cache, e.g. <code>./offline-assets:/offline-assets</code>, writable for the container
+          user (UID:GID 65532:65532)</li>
+      </ul>
+      Behaviour of immich-kiosk: the directory is a cache that immich-kiosk fills itself
+      (one compressed file per slide, image data included; do not put image files there).
+      If it is empty, the first offline request starts the download with the parameters of that request
+      (album, layout etc.) and shows a download message meanwhile.
+      Existing files are kept until <code>expiration_hours</code> is reached (deleted only if Immich is
+      reachable then) or until they are deleted manually - a changed offlineAlbum or layout only takes
+      effect after that. Videos and memories are not stored.</li>
   </ul><br>
   <a id="ImmichKiosk-get"></a>
   <b>Get</b>
@@ -1360,6 +1472,11 @@ sub ImmichKiosk_GetSecret {
       Fully Kiosk Browser REST endpoint, e.g. <code>http://10.3.3.50:2323</code>.
       If set, the kiosk URL is stored as Fully start URL and loaded, and the commands nextImage, prevImage,
       addToFavorites, removeFromFavorites, rating and clearRating become available.</li>
+    <li><a id="ImmichKiosk-attr-offlineAlbum"></a><code>offlineAlbum &lt;album&gt;</code><br>
+      Album (name or label as with set album, also a virtual album) whose images immich-kiosk downloads for
+      offlineMode. Unset: no album parameter, the kiosk config decides.
+      Changing it while offline sends the new URL; the kiosk cache keeps the old images until it expires or
+      is emptied (see offlineMode).</li>
     <li><a id="ImmichKiosk-attr-logEntryPrefix"></a><code>logEntryPrefix none|modern|&lt;text&gt;</code><br>
       Prefix for the module's log entries. Default: none.<br>
       <code>none</code>: <code>immichkiosk: loading album Favoriten</code><br>
@@ -1383,7 +1500,8 @@ sub ImmichKiosk_GetSecret {
   <a id="ImmichKiosk-readings"></a>
   <b>Readings</b>
   <ul>
-    <li><code>state</code> - current album; defined / ready before the first selection, disabled if disabled</li>
+    <li><code>state</code> - current album; defined / ready before the first selection, offline in offline mode,
+      disabled if disabled</li>
     <li><code>lastError</code> - last error, prefixed with its source (Immich: / Fully:), e.g. missing apiKey,
       invalid apiKey (HTTP 401), missing permission (HTTP 403), connection errors, wrong fullyPassword.
       Deleted again after the next successful request to the same source.</li>
@@ -1400,9 +1518,10 @@ sub ImmichKiosk_GetSecret {
     <li><code>albumLabel</code> - label of the selected album</li>
     <li><code>albumCount</code> - number of selectable albums</li>
     <li><code>peopleList</code> - names of all named, not hidden persons from Immich (for virtualAlbums / excludePeople; hidden ones only via get people)</li>
-    <li><code>url</code> - kiosk URL of the selected album, without password</li>
+    <li><code>url</code> - kiosk URL of the selected album (in offline mode: the offline URL), without password</li>
     <li><code>lastReread</code> - time of the last successful album reread</li>
     <li><code>lastCommand</code> - last command sent to Fully (nextImage, prevImage, addToFavorites, removeFromFavorites, rating &lt;n&gt;, clearRating)</li>
+    <li><code>offlineMode</code> - on | off</li>
     <li><code>rotation</code> - on | off</li>
     <li><code>rotationAlbum</code> - album currently shown by the rotation</li>
     <li><code>rotationUntil</code> - time (HH:MM) of the next album change, - if off</li>
@@ -1411,7 +1530,8 @@ sub ImmichKiosk_GetSecret {
     <li><code>rotationProgress</code> - progress of the rotation album in percent (0-100)</li>
     <li>hidden: <code>.albumData</code> - JSON with all albums incl. original Immich names (label),
       e.g. for menus; <code>.rotationLast</code>, <code>.rotationStartTs</code>,
-      <code>.rotationUntilTs</code> - internal rotation state, used to resume after restart</li>
+      <code>.rotationUntilTs</code> - internal rotation state, used to resume after restart;
+      <code>.offlineRotation</code> - rotation was running before offline mode</li>
   </ul>
 </ul>
 
@@ -1422,8 +1542,8 @@ sub ImmichKiosk_GetSecret {
 <b>Module:</b> 70_ImmichKiosk.pm <b>Maintainer:</b> binford6000 <b>Forum:</b> <a href="https://forum.fhem.de/index.php?topic=145917.0">Multimedia</a><br>
 <h3>&#x1F5BC;&#xFE0F; ImmichKiosk &ndash; Fernsteuerung f&uuml;r immich-kiosk Bilderrahmen aus FHEM</h3>
 <ul>
-  <u><b>Steuert immich-kiosk: Alben, Personen, Favoriten und Sternebewertung, automatische Rotation, Bildsteuerung und
-  Bewertung &uuml;ber Fully Kiosk Browser</b></u><br>
+  <u><b>Steuert immich-kiosk: Alben, Personen, Favoriten und Sternebewertung, automatische Rotation, Offline-Mode,
+  Bildsteuerung und Bewertung &uuml;ber Fully Kiosk Browser</b></u><br>
   Das Modul 70_ImmichKiosk.pm steuert eine <a href="https://github.com/damongolding/immich-kiosk">immich-kiosk</a>-Diashow.
   Die Alben werden &uuml;ber die Immich-API gelesen; das gew&auml;hlte Album wird immich-kiosk als URL-Parameter
   &uuml;bergeben, die Konfigurationsdatei des Kiosk wird nie ver&auml;ndert. Optional wird die URL per REST-API
@@ -1491,6 +1611,32 @@ sub ImmichKiosk_GetSecret {
       Original. Bei einer externen Bibliothek braucht das Schreibzugriff auf den Bibliothekspfad, sonst schl&auml;gt
       der Sidecar-Job fehl (die Bewertung steht trotzdem in der Immich-Datenbank).<br>
       In der Split-View gilt die Bewertung f&uuml;r das erste Bild.</li>
+    <li><a id="ImmichKiosk-set-offlineMode"></a><code>offlineMode on|off</code><br>
+      Schaltet die Anzeige in den
+      <a href="https://docs.immichkiosk.app/configuration/offline-mode/">Offline-Mode von immich-kiosk</a>:
+      immich-kiosk zeigt vorher heruntergeladene Bilder, Immich muss daf&uuml;r nicht erreichbar sein.
+      <code>on</code> h&auml;ngt den URL-Parameter <code>use_offline_mode=true</code> an und, mit Attribut offlineAlbum,
+      den/die Parameter dieses Albums; ohne offlineAlbum wird kein Album-Parameter gesendet (Kiosk-Konfiguration gilt).
+      Eine laufende Rotation wird gestoppt und mit <code>off</code> fortgesetzt (sofern sie nicht zwischenzeitlich
+      ausgeschaltet wurde). <code>off</code> l&auml;dt wieder das letzte Album (Online-URL).
+      Wird der bereits aktive Modus gesetzt, passiert nichts (kein Neuladen der Anzeige).<br>
+      W&auml;hrend offline: state ist <code>offline</code>; album, nextAlbum, prevAlbum, rotation on, addToFavorites,
+      removeFromFavorites, rating und clearRating liefern einen Fehler (immich-kiosk hat im Offline-Mode keine
+      Like-/Hide-Buttons); nextImage / prevImage funktionieren.<br>
+      Voraussetzungen auf Kiosk-Seite:
+      <ul>
+        <li>config.yaml: <code>offline_mode: enabled: true</code>, optional <code>number_of_assets</code> (Standard 100),
+          <code>max_size</code>, <code>parallel_downloads</code>, <code>expiration_hours</code> (Standard 0 = nie)</li>
+        <li>Docker-Volume f&uuml;r den Cache, z.B. <code>./offline-assets:/offline-assets</code>, beschreibbar f&uuml;r den
+          Container-Benutzer (UID:GID 65532:65532)</li>
+      </ul>
+      Verhalten von immich-kiosk: das Verzeichnis ist ein Cache, den immich-kiosk selbst f&uuml;llt
+      (eine komprimierte Datei pro Slide inkl. Bilddaten; keine Bilddateien dort ablegen).
+      Ist es leer, startet die erste Offline-Anfrage den Download mit den Parametern dieser Anfrage
+      (Album, Layout usw.) und zeigt solange eine Download-Meldung.
+      Vorhandene Dateien bleiben bis <code>expiration_hours</code> erreicht ist (gel&ouml;scht wird nur, wenn Immich dann
+      erreichbar ist) oder bis sie manuell gel&ouml;scht werden - ein ge&auml;ndertes offlineAlbum oder Layout wirkt erst
+      danach. Videos und Erinnerungen werden nicht gespeichert.</li>
   </ul><br>
   <a id="ImmichKiosk-get"></a>
   <b>Get</b>
@@ -1594,6 +1740,11 @@ sub ImmichKiosk_GetSecret {
       REST-Endpunkt des Fully Kiosk Browser, z.B. <code>http://10.3.3.50:2323</code>.
       Wenn gesetzt, wird die Kiosk-URL als Fully-Start-URL gespeichert und geladen, und die Befehle nextImage, prevImage,
       addToFavorites, removeFromFavorites, rating und clearRating stehen zur Verf&uuml;gung.</li>
+    <li><a id="ImmichKiosk-attr-offlineAlbum"></a><code>offlineAlbum &lt;Album&gt;</code><br>
+      Album (Name oder Label wie bei set album, auch ein virtuelles Album), dessen Bilder immich-kiosk f&uuml;r
+      offlineMode herunterl&auml;dt. Nicht gesetzt: kein Album-Parameter, die Kiosk-Konfiguration entscheidet.
+      Eine &Auml;nderung im Offline-Mode sendet die neue URL; der Kiosk-Cache beh&auml;lt die alten Bilder, bis er
+      abl&auml;uft oder geleert wird (siehe offlineMode).</li>
     <li><a id="ImmichKiosk-attr-logEntryPrefix"></a><code>logEntryPrefix none|modern|&lt;Text&gt;</code><br>
       Pr&auml;fix f&uuml;r die Logeintr&auml;ge des Moduls. Standard: none.<br>
       <code>none</code>: <code>immichkiosk: loading album Favoriten</code><br>
@@ -1617,7 +1768,8 @@ sub ImmichKiosk_GetSecret {
   <a id="ImmichKiosk-readings"></a>
   <b>Readings</b>
   <ul>
-    <li><code>state</code> - aktuelles Album; defined / ready vor der ersten Auswahl, disabled wenn deaktiviert</li>
+    <li><code>state</code> - aktuelles Album; defined / ready vor der ersten Auswahl, offline im Offline-Mode,
+      disabled wenn deaktiviert</li>
     <li><code>lastError</code> - letzter Fehler mit Quelle als Pr&auml;fix (Immich: / Fully:), z.B. fehlender apiKey,
       ung&uuml;ltiger apiKey (HTTP 401), fehlende Berechtigung (HTTP 403), Verbindungsfehler, falsches fullyPassword.
       Wird nach der n&auml;chsten erfolgreichen Anfrage an dieselbe Quelle wieder gel&ouml;scht.</li>
@@ -1634,9 +1786,10 @@ sub ImmichKiosk_GetSecret {
     <li><code>albumLabel</code> - Label des gew&auml;hlten Albums</li>
     <li><code>albumCount</code> - Anzahl der w&auml;hlbaren Alben</li>
     <li><code>peopleList</code> - Namen aller benannten, nicht ausgeblendeten Personen aus Immich (f&uuml;r virtualAlbums / excludePeople; ausgeblendete nur &uuml;ber get people)</li>
-    <li><code>url</code> - Kiosk-URL des gew&auml;hlten Albums, ohne Passwort</li>
+    <li><code>url</code> - Kiosk-URL des gew&auml;hlten Albums (im Offline-Mode: die Offline-URL), ohne Passwort</li>
     <li><code>lastReread</code> - Zeitpunkt des letzten erfolgreichen Einlesens</li>
     <li><code>lastCommand</code> - letzter an Fully gesendeter Befehl (nextImage, prevImage, addToFavorites, removeFromFavorites, rating &lt;n&gt;, clearRating)</li>
+    <li><code>offlineMode</code> - on | off</li>
     <li><code>rotation</code> - on | off</li>
     <li><code>rotationAlbum</code> - von der Rotation aktuell gezeigtes Album</li>
     <li><code>rotationUntil</code> - Uhrzeit (HH:MM) des n&auml;chsten Albumwechsels, - wenn aus</li>
@@ -1645,7 +1798,8 @@ sub ImmichKiosk_GetSecret {
     <li><code>rotationProgress</code> - Fortschritt des Rotationsalbums in Prozent (0-100)</li>
     <li>versteckt: <code>.albumData</code> - JSON mit allen Alben inkl. Original-Immich-Namen (label),
       z.B. f&uuml;r Men&uuml;s; <code>.rotationLast</code>, <code>.rotationStartTs</code>,
-      <code>.rotationUntilTs</code> - interner Rotationszustand f&uuml;r die Fortsetzung nach Neustart</li>
+      <code>.rotationUntilTs</code> - interner Rotationszustand f&uuml;r die Fortsetzung nach Neustart;
+      <code>.offlineRotation</code> - Rotation lief vor dem Offline-Mode</li>
   </ul>
 </ul>
 

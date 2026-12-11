@@ -1,3 +1,7 @@
+2026-12-11 0.8.0 new set command offlineMode on|off and attribute offlineAlbum: switches the display to the
+                 immich-kiosk offline mode (URL parameter use_offline_mode=true, optional album for the
+                 kiosk download); stops a running rotation and resumes it with off; album selection,
+                 favorites and rating are blocked while offline; state offline, reading offlineMode
 2026-12-04 0.7.4 commandref: title moved into the heading, feature line as underlined subtitle
 2026-12-04 0.7.3 commandref: new module title and subtitle, summary updated
 2026-12-04 0.7.2 commandref: separator described for every list attribute; emoji moved into the heading

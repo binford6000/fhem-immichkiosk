@@ -1,7 +1,7 @@
 # FHEM ImmichKiosk
 
 FHEM module to control an [immich-kiosk](https://github.com/damongolding/immich-kiosk) slideshow:
-album selection, virtual albums and automatic album rotation via URL parameters. Optional: push the
+album selection, virtual albums, automatic album rotation and offline mode via URL parameters. Optional: push the
 URL to a Fully Kiosk Browser via its REST API.
 
 No SSH, no scripts on the kiosk host, no changes to `config.yaml`.
