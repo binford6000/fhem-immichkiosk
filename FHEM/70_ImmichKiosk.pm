@@ -25,7 +25,7 @@ use warnings;
 use HttpUtils;
 use JSON::PP ();
 use Encode qw(encode decode);
-my $IK_VERSION = "0.8.0";
+my $IK_VERSION = "0.8.1";
 # raw Immich album lists per device (kept outside the device hash to keep "list" readable)
 my %IK_RAW;
 # raw Immich people lists per device (named, incl. hidden)
@@ -711,16 +711,19 @@ sub ImmichKiosk_IsOffline {
 }
 sub ImmichKiosk_OfflineEntry {
   # album entry for the offline URL; without attribute offlineAlbum: no album parameter (kiosk config applies)
+  # list context: (entry, album name or undef)
   my ($hash, $errRef) = @_;
+  my $none = { ids => [] };
   my $oa = AttrVal($hash->{NAME}, "offlineAlbum", "");
-  return { ids => [] } if ($oa eq "");
+  return wantarray ? ($none, undef) : $none if ($oa eq "");
   ImmichKiosk_LoadAlbums($hash);
   my ($album, $err) = ImmichKiosk_ResolveAlbum($hash, $oa);
   if ($err || !$hash->{helper}{albums}{$album}) {
     $$errRef = "offlineAlbum: " . ($err // "unknown album '$oa'") if ($errRef);
-    return { ids => [] };
+    return wantarray ? ($none, undef) : $none;
   }
-  return $hash->{helper}{albums}{$album};
+  my $e = $hash->{helper}{albums}{$album};
+  return wantarray ? ($e, $album) : $e;
 }
 sub ImmichKiosk_Offline {
   my ($hash, $mode) = @_;
@@ -737,6 +740,8 @@ sub ImmichKiosk_Offline {
       ImmichKiosk_Rotate($hash, "stop");
       readingsSingleUpdate($hash, ".offlineRotation", 1, 0);
     }
+    # album to return to with offline off
+    readingsSingleUpdate($hash, ".offlineReturn", ReadingsVal($name, "album", ""), 0);
     readingsSingleUpdate($hash, "offlineMode", "on", 1);
     Log3($name, 3, ImmichKiosk_LogPrefix($name) . "offline mode on");
     return ImmichKiosk_OfflineSend($hash);
@@ -745,11 +750,18 @@ sub ImmichKiosk_Offline {
   readingsDelete($hash, ".offlineRotation");
   readingsSingleUpdate($hash, "offlineMode", "off", 1);
   Log3($name, 3, ImmichKiosk_LogPrefix($name) . "offline mode off" . ($resume ? ", resuming rotation" : ""));
-  my $album = ReadingsVal($name, "album", "");
+  my $album = ReadingsVal($name, ".offlineReturn", "");
+  readingsDelete($hash, ".offlineReturn");
   my $known = $album ne "" && $hash->{helper}{albums}{$album};
-  # back to the last album (online URL); a remembered rotation continues with it
+  # back to the album before offline mode (online URL); a remembered rotation continues with it
   my $ret = $known ? ImmichKiosk_SelectAlbum($hash, $album, 1) : undef;
-  readingsSingleUpdate($hash, "state", "ready", 1) if (!$known);
+  if (!$known) {
+    # no album before offline mode (or no longer existing): clear the offline album readings
+    readingsBeginUpdate($hash);
+    readingsBulkUpdate($hash, $_, "-") for (qw(album albumId albumLabel albumImages albumSlides albumDuration));
+    readingsBulkUpdate($hash, "state", "ready");
+    readingsEndUpdate($hash, 1);
+  }
   ImmichKiosk_Rotate($hash, "start") if ($resume);
   return $ret;
 }
@@ -757,12 +769,20 @@ sub ImmichKiosk_OfflineSend {
   my ($hash) = @_;
   my $name = $hash->{NAME};
   my $err;
-  ImmichKiosk_OfflineEntry($hash, \$err);
+  my ($e, $album) = ImmichKiosk_OfflineEntry($hash, \$err);
   Log3($name, 3, ImmichKiosk_LogPrefix($name) . "$err - offline URL without album") if ($err);
+  # album readings: offline album, without attribute offlineAlbum just "offline"
   readingsBeginUpdate($hash);
+  readingsBulkUpdate($hash, "album", $album // "offline");
+  readingsBulkUpdate($hash, "albumId", defined($album) ? join(",", @{$e->{ids}}) : "-");
+  readingsBulkUpdate($hash, "albumLabel", defined($album) ? ImmichKiosk_Label($e, $album) : "offline");
+  if (!defined($album)) {
+    readingsBulkUpdate($hash, $_, "-") for (qw(albumImages albumSlides albumDuration));
+  }
   readingsBulkUpdate($hash, "url", ImmichKiosk_BuildUrl($hash, undef, 0));
   readingsBulkUpdate($hash, "state", "offline");
   readingsEndUpdate($hash, 1);
+  ImmichKiosk_Stats($hash, $album, sub { ImmichKiosk_StatsUpdate($hash, $album, @_) }) if (defined($album));
   return ImmichKiosk_SendUrl($hash, undef);
 }
 ##############################################################################
@@ -994,6 +1014,8 @@ sub ImmichKiosk_StatsUpdate {
 sub ImmichKiosk_CurrentChanged {
   my ($hash) = @_;
   my $name  = $hash->{NAME};
+  # offline mode: album readings follow attribute offlineAlbum
+  return ImmichKiosk_OfflineSend($hash) if (ImmichKiosk_IsOffline($name));
   my $album = ReadingsVal($name, "album", "");
   my $e     = $hash->{helper}{albums}{$album};
   if ($album ne "" && !$e) {
@@ -1351,7 +1373,8 @@ sub ImmichKiosk_GetSecret {
       <code>on</code> adds the URL parameter <code>use_offline_mode=true</code> and, with attribute offlineAlbum,
       the parameter(s) of that album; without offlineAlbum no album parameter is sent (kiosk config applies).
       A running rotation is stopped and resumed by <code>off</code> (unless it was switched off in the meantime).
-      <code>off</code> loads the last album again (online URL).
+      The readings album, albumId and albumLabel show the offline album (without offlineAlbum: <code>offline</code>);
+      <code>off</code> loads the album from before the offline mode again (online URL).
       Setting the mode that is already active does nothing (no reload of the display).<br>
       While offline: state is <code>offline</code>; album, nextAlbum, prevAlbum, rotation on, addToFavorites,
       removeFromFavorites, rating and clearRating return an error (immich-kiosk has no like/hide buttons in
@@ -1505,7 +1528,7 @@ sub ImmichKiosk_GetSecret {
     <li><code>lastError</code> - last error, prefixed with its source (Immich: / Fully:), e.g. missing apiKey,
       invalid apiKey (HTTP 401), missing permission (HTTP 403), connection errors, wrong fullyPassword.
       Deleted again after the next successful request to the same source.</li>
-    <li><code>album</code> - selected album</li>
+    <li><code>album</code> - selected album; in offline mode the offline album or offline</li>
     <li><code>albumId</code> - Immich album ID(s), kiosk keyword or rating:&lt;n&gt; of the selected album</li>
     <li><code>albumImages</code> - number of assets of the selected album; favorites / people / star rating: number of matching images;
       - for the kiosk keywords all, owned, shared</li>
@@ -1531,7 +1554,8 @@ sub ImmichKiosk_GetSecret {
     <li>hidden: <code>.albumData</code> - JSON with all albums incl. original Immich names (label),
       e.g. for menus; <code>.rotationLast</code>, <code>.rotationStartTs</code>,
       <code>.rotationUntilTs</code> - internal rotation state, used to resume after restart;
-      <code>.offlineRotation</code> - rotation was running before offline mode</li>
+      <code>.offlineRotation</code> - rotation was running before offline mode;
+      <code>.offlineReturn</code> - album before offline mode</li>
   </ul>
 </ul>
 
@@ -1618,7 +1642,8 @@ sub ImmichKiosk_GetSecret {
       <code>on</code> h&auml;ngt den URL-Parameter <code>use_offline_mode=true</code> an und, mit Attribut offlineAlbum,
       den/die Parameter dieses Albums; ohne offlineAlbum wird kein Album-Parameter gesendet (Kiosk-Konfiguration gilt).
       Eine laufende Rotation wird gestoppt und mit <code>off</code> fortgesetzt (sofern sie nicht zwischenzeitlich
-      ausgeschaltet wurde). <code>off</code> l&auml;dt wieder das letzte Album (Online-URL).
+      ausgeschaltet wurde). Die Readings album, albumId und albumLabel zeigen das Offline-Album (ohne offlineAlbum:
+      <code>offline</code>); <code>off</code> l&auml;dt wieder das Album von vor dem Offline-Mode (Online-URL).
       Wird der bereits aktive Modus gesetzt, passiert nichts (kein Neuladen der Anzeige).<br>
       W&auml;hrend offline: state ist <code>offline</code>; album, nextAlbum, prevAlbum, rotation on, addToFavorites,
       removeFromFavorites, rating und clearRating liefern einen Fehler (immich-kiosk hat im Offline-Mode keine
@@ -1773,7 +1798,7 @@ sub ImmichKiosk_GetSecret {
     <li><code>lastError</code> - letzter Fehler mit Quelle als Pr&auml;fix (Immich: / Fully:), z.B. fehlender apiKey,
       ung&uuml;ltiger apiKey (HTTP 401), fehlende Berechtigung (HTTP 403), Verbindungsfehler, falsches fullyPassword.
       Wird nach der n&auml;chsten erfolgreichen Anfrage an dieselbe Quelle wieder gel&ouml;scht.</li>
-    <li><code>album</code> - gew&auml;hltes Album</li>
+    <li><code>album</code> - gew&auml;hltes Album; im Offline-Mode das Offline-Album bzw. offline</li>
     <li><code>albumId</code> - Immich-Album-ID(s), Kiosk-Schl&uuml;sselwort oder rating:&lt;n&gt; des gew&auml;hlten Albums</li>
     <li><code>albumImages</code> - Bildanzahl des gew&auml;hlten Albums; Favoriten / Personen / Sternebewertung: Anzahl der passenden Bilder;
       - bei den Kiosk-Schl&uuml;sselw&ouml;rtern all, owned, shared</li>
@@ -1799,7 +1824,8 @@ sub ImmichKiosk_GetSecret {
     <li>versteckt: <code>.albumData</code> - JSON mit allen Alben inkl. Original-Immich-Namen (label),
       z.B. f&uuml;r Men&uuml;s; <code>.rotationLast</code>, <code>.rotationStartTs</code>,
       <code>.rotationUntilTs</code> - interner Rotationszustand f&uuml;r die Fortsetzung nach Neustart;
-      <code>.offlineRotation</code> - Rotation lief vor dem Offline-Mode</li>
+      <code>.offlineRotation</code> - Rotation lief vor dem Offline-Mode;
+      <code>.offlineReturn</code> - Album vor dem Offline-Mode</li>
   </ul>
 </ul>
 

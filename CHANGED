@@ -1,3 +1,5 @@
+2026-12-11 0.8.1 offlineMode: readings album / albumId / albumLabel show the offline album (without attribute
+                 offlineAlbum: offline); offlineMode off returns to the album from before the offline mode
 2026-12-11 0.8.0 new set command offlineMode on|off and attribute offlineAlbum: switches the display to the
                  immich-kiosk offline mode (URL parameter use_offline_mode=true, optional album for the
                  kiosk download); stops a running rotation and resumes it with off; album selection,
